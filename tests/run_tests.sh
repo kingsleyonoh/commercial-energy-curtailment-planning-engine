@@ -11,6 +11,7 @@ bash tests/verify_phase1_core_schema.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
   bash tests/verify_phase1_tenant_integrity_live.sh
+  bash tests/verify_phase1_planning_schema_live.sh
 fi
 
 if command -v nim >/dev/null 2>&1; then
