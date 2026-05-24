@@ -3,6 +3,7 @@ import std/db_postgres
 import ../auth/tenant_context
 import ../timeseries/time_series_loader
 import db_pool
+import json_helpers
 
 type
   ForecastRecord* = object
@@ -22,9 +23,6 @@ type
   CurtailmentPlanRecord* = object
     id*, tenantId*, siteId*, tariffId*, forecastId*, status*, confidenceBand*, failureReason*, expiresAt*: string
     inputSnapshot*, planActions*, rejectedActions*, savingsEstimate*, riskSummary*: JsonNode
-
-proc parseJsonOrEmpty(value: string): JsonNode =
-  if value.len == 0: newJObject() else: parseJson(value)
 
 proc forecastFromRow(row: Row): ForecastRecord =
   ForecastRecord(id: row[0], tenantId: row[1], siteId: row[2], forecastAt: row[3],

@@ -2,6 +2,7 @@ import std/[json, options, strutils]
 import std/db_postgres
 import ../config
 import db_pool
+import json_helpers
 import ../auth/[api_keys, jwt, tenant_context]
 
 # Every repository opens connections through DbPool.openConnection, which calls
@@ -33,9 +34,6 @@ type
     admin*: UserRecord
     starterTariffId*: string
     apiKey*: string
-
-proc parseJsonOrEmpty(value: string): JsonNode =
-  if value.len == 0: newJObject() else: parseJson(value)
 
 proc tenantFromRow(row: Row): TenantRecord =
   TenantRecord(id: row[0], name: row[1], apiKeyHash: row[2], legalName: row[3],
