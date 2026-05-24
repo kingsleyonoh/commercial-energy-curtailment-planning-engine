@@ -21,6 +21,12 @@ proc ok(body: JsonNode; status = 200): ApiResponse =
 proc fail(code: ApiErrorCode; message: string): ApiResponse =
   ApiResponse(status: statusFor(code), body: newApiError(code, message).toJson)
 
+proc requireRole*(ctx: TenantContext; allowed: openArray[TenantRole]; action: string): Option[ApiResponse] =
+  if ctx.hasRole(allowed):
+    none(ApiResponse)
+  else:
+    some(fail(ecForbidden, "FORBIDDEN: " & action & " requires an authorized tenant role"))
+
 proc headerValue(headers: openArray[(string, string)]; key: string): string =
   for (name, value) in headers:
     if name.toLowerAscii == key.toLowerAscii: return value
@@ -59,9 +65,12 @@ proc handleAuthLogin*(pool: DbPool; cfg: AppConfig; body: JsonNode): ApiResponse
 proc handleCreateSite*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trService], "create sites")
+  if roleFailure.isSome: return roleFailure.get
   if body.isNil or body{"name"}.getStr.len == 0 or body{"timezone"}.getStr.len == 0:
     return fail(ecValidation, "name and timezone are required")
-  try: ok(addSite(pool, ctx.get, body{"name"}.getStr, body{"timezone"}.getStr, body{"location"}), 201)
+  try: ok(addSite(pool, tenant, body{"name"}.getStr, body{"timezone"}.getStr, body{"location"}), 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleListSites*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
@@ -72,10 +81,13 @@ proc handleListSites*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, 
 proc handleCreateAsset*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trService], "create assets")
+  if roleFailure.isSome: return roleFailure.get
   if body.isNil or body{"site_id"}.getStr.len == 0 or body{"asset_type"}.getStr.len == 0 or body{"name"}.getStr.len == 0:
     return fail(ecValidation, "site_id, asset_type, and name are required")
   try:
-    ok(addAsset(pool, ctx.get, body{"site_id"}.getStr, body{"asset_type"}.getStr, body{"name"}.getStr,
+    ok(addAsset(pool, tenant, body{"site_id"}.getStr, body{"asset_type"}.getStr, body{"name"}.getStr,
       body{"capacity_kw"}.getFloat, body{"capacity_kwh"}.getFloat, body{"constraints"}), 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
@@ -87,31 +99,46 @@ proc handleListAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string,
 proc handleImportReadings*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(importReadings(pool, ctx.get, cfg, body).toJson, 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "import readings")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(importReadings(pool, tenant, cfg, body).toJson, 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleImportTariffs*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(importTariffs(pool, ctx.get, cfg, body).toJson, 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trService], "import tariffs")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(importTariffs(pool, tenant, cfg, body).toJson, 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleImportAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(importAssets(pool, ctx.get, cfg, body).toJson, 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trService], "import assets")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(importAssets(pool, tenant, cfg, body).toJson, 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleImportForecasts*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(importForecasts(pool, ctx.get, cfg, body).toJson, 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "import forecasts")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(importForecasts(pool, tenant, cfg, body).toJson, 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleCreateForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(createForecast(pool, ctx.get, cfg, body), 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "create forecasts")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(createForecast(pool, tenant, cfg, body), 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleGetForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; forecastId: string): ApiResponse =
@@ -123,7 +150,10 @@ proc handleGetForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string
 proc handleCreatePlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
-  try: ok(createPlan(pool, ctx.get, cfg, body), 201)
+  let tenant = ctx.get
+  let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "create plans")
+  if roleFailure.isSome: return roleFailure.get
+  try: ok(createPlan(pool, tenant, cfg, body), 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
 proc handleListPlans*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""; status = ""): ApiResponse =

@@ -30,8 +30,7 @@ type
     errorReport*: seq[ImportRowError]
     records*: JsonNode
 
-proc toJson*(err: ImportRowError): JsonNode =
-  %*{"row": err.row, "code": err.code, "message": err.message}
+proc toJson*(err: ImportRowError): JsonNode = %*{"row": err.row, "code": err.code, "message": err.message}
 
 proc errorsJson(report: ImportReport): JsonNode =
   result = newJArray()
@@ -71,7 +70,6 @@ proc finish(report: var ImportReport) =
 
 proc rowNumber(row: JsonNode; idx: int): int =
   if row.hasKey("_row"): row{"_row"}.getInt else: idx + 1
-
 proc rowMatchesTenant(row: JsonNode; ctx: TenantContext): bool =
   not row.hasKey("tenant_id") or row{"tenant_id"}.getStr == ctx.tenantId
 
@@ -100,8 +98,7 @@ proc resolveImportSite*(pool: DbPool; ctx: TenantContext; body: JsonNode; report
   report.siteId = site.get.id
   true
 
-proc detectMissingIntervals*(siteId: string; acceptedRows: seq[JsonNode]; cfg: AppConfig): seq[JsonNode] =
-  import_gap_detection.detectMissingIntervals(siteId, acceptedRows, cfg)
+proc detectMissingIntervals*(siteId: string; acceptedRows: seq[JsonNode]; cfg: AppConfig): seq[JsonNode] = import_gap_detection.detectMissingIntervals(siteId, acceptedRows, cfg)
 
 proc rowFloat(row: JsonNode; key: string): float =
   if row.hasKey(key): row{key}.getFloat else: 0
@@ -114,6 +111,19 @@ proc rowQuality(row: JsonNode): string =
 
 proc rowSource(row: JsonNode): string =
   if row{"source"}.getStr.len > 0: row{"source"}.getStr else: "csv"
+
+proc assetTelemetry(row: JsonNode): JsonNode =
+  if row.hasKey("telemetry") and row{"telemetry"}.kind == JObject: row{"telemetry"}
+  else: row{"constraints"}
+
+proc mergedAssetConstraints(row: JsonNode): JsonNode =
+  result = newJObject()
+  if row.hasKey("constraints") and row{"constraints"}.kind == JObject:
+    for key, value in row{"constraints"}:
+      result[key] = value
+  if row.hasKey("telemetry") and row{"telemetry"}.kind == JObject:
+    for key, value in row{"telemetry"}:
+      if not result.hasKey(key): result[key] = value
 
 proc persistReading(pool: DbPool; ctx: TenantContext; siteId: string; row: JsonNode) =
   persistImportedIntervalReading(pool, ctx, siteId, rowSource(row), row.normalizedObservedAt,
@@ -204,14 +214,16 @@ proc importAssets*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonN
       result.rejectTenantMismatch(rowNo)
       continue
     let assetType = row{"asset_type"}.getStr
-    let missing = missingRequiredTelemetry(assetType, row{"telemetry"})
+    let missing = missingRequiredTelemetry(assetType, assetTelemetry(row))
     if assetType.len == 0 or missing.len > 0:
       result.addError(rowNo, "ASSET_TELEMETRY_INVALID", missing.join("; "))
     else:
+      let constraints = mergedAssetConstraints(row)
+      row["constraints"] = constraints
       inc result.validCount
       result.records.add(row)
       persistImportedAsset(pool, ctx, result.siteId, assetType, row{"name"}.getStr,
-        rowFloat(row, "capacity_kw"), rowFloat(row, "capacity_kwh"), row{"constraints"})
+        rowFloat(row, "capacity_kw"), rowFloat(row, "capacity_kwh"), constraints)
   result.finish()
   result.persistImportReport(pool, ctx)
 

@@ -31,7 +31,7 @@ suite "batch 009 forecast and planner API contracts":
       confidenceBand: cbP90, forecastBandKw: 40, inputSnapshot: %*{"forecast": {"status": "ready"}})
     let tariff = PlannerTariff(id: "tariff-a", tariffType: "demand_charge", currency: "GBP", rules: %*{})
     let battery = PlannerAsset(id: "battery-a", assetType: "battery", capacityKw: 50, capacityKwh: 100,
-      constraints: %*{"battery_soc": 10, "min_soc": 20, "max_cycles": 1, "cycles_used": 0})
+      constraints: %*{"meter_kw": 40, "forecast_kw": 40, "battery_soc": 10, "min_soc": 20, "max_cycles": 1, "cycles_used": 0})
     let decision = generateCurtailmentPlan(ctx, input, tariff, @[battery], false)
     check ($decision.rejectedActions).contains("battery_soc_limit")
     check ($decision.selectedActions).contains("do_nothing")
@@ -42,7 +42,7 @@ suite "batch 009 forecast and planner API contracts":
       confidenceBand: cbP90, forecastBandKw: 50, inputSnapshot: %*{"forecast": {"status": "ready"}})
     let tariff = PlannerTariff(id: "tariff-a", tariffType: "critical_peak", currency: "GBP", rules: %*{"peak_rate": 2.5})
     let battery = PlannerAsset(id: "battery-a", assetType: "battery", capacityKw: 50, capacityKwh: 100,
-      constraints: %*{"battery_soc": 80, "min_soc": 20, "max_cycles": 2, "cycles_used": 0})
+      constraints: %*{"meter_kw": 50, "forecast_kw": 50, "battery_soc": 80, "min_soc": 20, "max_cycles": 2, "cycles_used": 0})
     let decision = generateCurtailmentPlan(ctx, input, tariff, @[battery], false)
     check ($decision.selectedActions).contains("discharge_battery")
     check ($decision.riskSummary).contains("binding_constraints")
@@ -53,7 +53,7 @@ suite "batch 009 forecast and planner API contracts":
     let ctx = fromApiKeyLookup("tenant-a", "Tenant A")
     let tariff = PlannerTariff(id: "tariff-a", tariffType: "critical_peak", currency: "GBP", rules: %*{"peak_rate": 2.0})
     let battery = PlannerAsset(id: "battery-a", assetType: "battery", capacityKw: 200, capacityKwh: 400,
-      constraints: %*{"battery_soc": 80, "min_soc": 20, "max_cycles": 2, "cycles_used": 0})
+      constraints: %*{"meter_kw": 120, "forecast_kw": 120, "battery_soc": 80, "min_soc": 20, "max_cycles": 2, "cycles_used": 0})
     let p50Input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
       confidenceBand: cbP50, forecastBandKw: 60, inputSnapshot: %*{"forecast": {"status": "ready"}})
     let p90Input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
@@ -62,6 +62,38 @@ suite "batch 009 forecast and planner API contracts":
     let p90Decision = generateCurtailmentPlan(ctx, p90Input, tariff, @[battery], false)
     check p90Decision.savingsEstimate{"expected_savings"}.getFloat > p50Decision.savingsEstimate{"expected_savings"}.getFloat
     check p90Decision.savingsEstimate{"forecast_band_kw"}.getFloat == 120
+
+  test "test_plan_selects_shift_load_from_matrix_candidate":
+    let ctx = fromApiKeyLookup("tenant-a", "Tenant A")
+    let input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
+      confidenceBand: cbP90, forecastBandKw: 80, inputSnapshot: %*{"forecast": {"status": "ready"}})
+    let tariff = PlannerTariff(id: "tariff-a", tariffType: "time_of_use", currency: "GBP", rules: %*{"peak_rate": 2.0})
+    let load = PlannerAsset(id: "load-a", assetType: "flexible_process", capacityKw: 100, capacityKwh: 0,
+      constraints: %*{"meter_kw": 80, "forecast_kw": 80, "comfort_limit": 1})
+    let decision = generateCurtailmentPlan(ctx, input, tariff, @[load], false)
+    check ($decision.selectedActions).contains("shift_load")
+
+  test "test_plan_selects_charge_battery_from_matrix_candidate":
+    let ctx = fromApiKeyLookup("tenant-a", "Tenant A")
+    let input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
+      confidenceBand: cbP50, forecastBandKw: 40, inputSnapshot: %*{"forecast": {"status": "ready"}})
+    let tariff = PlannerTariff(id: "tariff-a", tariffType: "demand_charge", currency: "GBP", rules: %*{"peak_rate": 2.0})
+    let battery = PlannerAsset(id: "battery-a", assetType: "battery", capacityKw: 50, capacityKwh: 100,
+      constraints: %*{"meter_kw": 40, "forecast_kw": 40, "battery_soc": 40, "max_cycles": 2, "cycles_used": 0})
+    let decision = generateCurtailmentPlan(ctx, input, tariff, @[battery], false)
+    check ($decision.selectedActions).contains("charge_battery")
+
+  test "test_plan_rejects_asset_missing_required_telemetry_before_scoring":
+    let ctx = fromApiKeyLookup("tenant-a", "Tenant A")
+    let input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
+      confidenceBand: cbP90, forecastBandKw: 80, inputSnapshot: %*{"forecast": {"status": "ready"}})
+    let tariff = PlannerTariff(id: "tariff-a", tariffType: "critical_peak", currency: "GBP", rules: %*{"peak_rate": 2.0})
+    let load = PlannerAsset(id: "load-a", assetType: "building_load", capacityKw: 100, capacityKwh: 0,
+      constraints: %*{"meter_kw": 80, "forecast_kw": 80})
+    let decision = generateCurtailmentPlan(ctx, input, tariff, @[load], false)
+    check ($decision.rejectedActions).contains("ASSET_TELEMETRY_INVALID")
+    check ($decision.rejectedActions).contains("comfort_limit")
+    check ($decision.selectedActions).contains("do_nothing")
 
   test "test_plan_rejects_forecast_site_mismatch":
     expect ValueError:

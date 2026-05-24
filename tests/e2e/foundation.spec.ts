@@ -93,7 +93,7 @@ test.describe('Batch 007, 008, and 009 API endpoint coverage', () => {
     const siteBody = await site.json();
     expect((await request.get(`${apiBaseUrl}/api/sites`, { headers: authHeaders })).status()).toBe(200);
 
-    const asset = await request.post(`${apiBaseUrl}/api/assets`, { headers: authHeaders, data: { site_id: siteBody.id, asset_type: 'building_load', name: `Load ${suffix}`, constraints: {} } });
+    const asset = await request.post(`${apiBaseUrl}/api/assets`, { headers: authHeaders, data: { site_id: siteBody.id, asset_type: 'building_load', name: `Load ${suffix}`, constraints: { meter_kw: 100, forecast_kw: 100, comfort_limit: 1 } } });
     expect(asset.status()).toBe(201);
     expect((await request.get(`${apiBaseUrl}/api/assets`, { headers: authHeaders })).status()).toBe(200);
 

@@ -193,6 +193,7 @@ proc runFirstSetupSeed*(pool: DbPool; cfg: AppConfig): SetupSeedResult =
   let ctx = fromApiKeyLookup(tenant.id, tenant.name)
   let site = createSite(pool, ctx, "Default Site", "UTC", %*{})
   let admin = createUser(pool, tenant.id, cfg.defaultAdminEmail, "Default Admin", trAdmin, cfg.defaultAdminPassword)
-  discard createAsset(pool, ctx, site.id, "building_load", "Main building load", 0, 0, %*{})
+  discard createAsset(pool, ctx, site.id, "building_load", "Main building load", 0, 0,
+    %*{"meter_kw": 0, "forecast_kw": 0, "comfort_limit": 1})
   let tariffId = seedStarterTariff(pool, ctx, site.id)
   SetupSeedResult(initialized: true, tenant: tenant, site: site, admin: admin, starterTariffId: tariffId, apiKey: apiKey)

@@ -1,7 +1,8 @@
-import std/[json, options]
+import std/[json, options, strutils]
 import ../config
 import ../auth/tenant_context
 import ../db/[db_pool, repositories]
+import ../validation/asset_inputs
 
 proc siteJson(site: SiteRecord): JsonNode =
   %*{"id": site.id, "tenant_id": site.tenantId, "name": site.name,
@@ -33,6 +34,9 @@ proc sitesForTenant*(pool: DbPool; ctx: TenantContext): JsonNode =
   for site in listSites(pool, ctx): result.add(siteJson(site))
 
 proc addAsset*(pool: DbPool; ctx: TenantContext; siteId, assetType, name: string; capacityKw, capacityKwh: float; constraints: JsonNode): JsonNode =
+  let missing = missingRequiredTelemetry(assetType, constraints)
+  if missing.len > 0:
+    raise newException(ValueError, "ASSET_TELEMETRY_INVALID: " & missing.join("; "))
   assetJson(createAsset(pool, ctx, siteId, assetType, name, capacityKw, capacityKwh, constraints))
 
 proc assetsForTenant*(pool: DbPool; ctx: TenantContext; siteId = ""): JsonNode =
