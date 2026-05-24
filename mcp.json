@@ -1,0 +1,14 @@
+{
+  "name": "commercial-energy-curtailment-planning-engine",
+  "version": "0.1.0",
+  "tools": [
+    { "name": "register_tenant", "method": "POST", "path": "/api/tenants/register" },
+    { "name": "get_tenant", "method": "GET", "path": "/tenants/me" },
+    { "name": "import_readings", "method": "POST", "path": "/api/imports/readings" },
+    { "name": "build_forecast", "method": "POST", "path": "/api/forecasts" },
+    { "name": "generate_plan", "method": "POST", "path": "/api/plans" },
+    { "name": "record_plan_decision", "method": "POST", "path": "/api/plans/{id}/decision" },
+    { "name": "start_replay", "method": "POST", "path": "/api/replays" },
+    { "name": "test_integration", "method": "POST", "path": "/api/integrations/{name}/test" }
+  ]
+}

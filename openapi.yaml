@@ -1,0 +1,54 @@
+openapi: 3.1.0
+info:
+  title: Commercial Energy Curtailment Planning Engine API
+  version: 0.1.0
+paths:
+  /api/tenants/register:
+    post:
+      summary: Register a tenant
+      responses: { '200': { description: Tenant and API key } }
+  /tenants/me:
+    get:
+      summary: Get current tenant profile
+      responses: { '200': { description: Tenant profile } }
+  /api/auth/login:
+    post:
+      summary: Log in and receive JWT
+      responses: { '200': { description: Token and user } }
+  /api/sites:
+    get: { summary: List sites, responses: { '200': { description: Site list } } }
+    post: { summary: Create site, responses: { '200': { description: Site } } }
+  /api/assets:
+    get: { summary: List assets, responses: { '200': { description: Asset list } } }
+    post: { summary: Create asset, responses: { '200': { description: Asset } } }
+  /api/imports/readings:
+    post: { summary: Import interval readings, responses: { '200': { description: Import report } } }
+  /api/imports/tariffs:
+    post: { summary: Import tariffs, responses: { '200': { description: Import report } } }
+  /api/imports/assets:
+    post: { summary: Import assets, responses: { '200': { description: Import report } } }
+  /api/forecasts:
+    post: { summary: Build forecast, responses: { '200': { description: Forecast or job } } }
+  /api/forecasts/{id}:
+    get: { summary: Get forecast, responses: { '200': { description: Forecast } } }
+  /api/plans:
+    get: { summary: List plans, responses: { '200': { description: Plan list } } }
+    post: { summary: Generate plan, responses: { '200': { description: Plan or job } } }
+  /api/plans/{id}:
+    get: { summary: Get plan detail, responses: { '200': { description: Plan detail } } }
+  /api/plans/{id}/decision:
+    post: { summary: Accept, reject, or modify a plan, responses: { '200': { description: Feedback/status } } }
+  /api/replays:
+    post: { summary: Start replay/backtest, responses: { '200': { description: Replay or job } } }
+  /api/replays/{id}:
+    get: { summary: Get replay result, responses: { '200': { description: Replay result } } }
+  /api/integrations:
+    get: { summary: List integration settings, responses: { '200': { description: Integration settings } } }
+  /api/integrations/{name}/test:
+    post: { summary: Test integration health, responses: { '200': { description: Health result } } }
+  /health:
+    get: { summary: Liveness, responses: { '200': { description: OK } } }
+  /health/db:
+    get: { summary: Database health, responses: { '200': { description: DB status } } }
+  /health/ready:
+    get: { summary: Readiness, responses: { '200': { description: Ready status } } }

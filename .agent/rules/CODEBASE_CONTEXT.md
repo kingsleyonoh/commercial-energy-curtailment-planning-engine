@@ -1,106 +1,139 @@
-# {{PROJECT_NAME}} — Codebase Context
+# CODEBASE_CONTEXT — Commercial Energy Curtailment Planning Engine
 
-> **This is the TEMPLATE version of `CODEBASE_CONTEXT.md`** — a blueprint with empty tables and `{{PLACEHOLDER}}` tokens.
->
-> When a new project is created via `/bootstrap` or `/retrofit`, this file is copied and populated with real project data (tech stack, modules, schema, etc.). Once populated, it becomes the AI's primary source of truth for understanding that project. Updated by `/sync-context`.
->
-> **Do NOT fill in the tables here.** They are intentionally empty — workflows fill them per-project.
->
-> Last updated: {{DATE}}
-> Template synced: {{DATE}}
+Last updated: 2026-05-24  
+Template synced: 2026-05-24
 
-<template_manager_warning>
-⚠️ **TEMPLATE MANAGER — MANDATORY PROCESS FOR EVERY CHANGE:**
-1. **BEFORE modifying any file** in this template, open `MAINTAINING.md` and find the matching checklist.
-2. **AFTER modifying the file**, walk through every item in that checklist and apply each one.
-3. **AFTER all checklist items are done**, check the "After ANY Template Change" section at the bottom.
-4. Do NOT commit until all propagation steps are complete.
+## Project Summary
 
-This is not optional. Skipping this causes sync failures across all downstream projects.
-(Note: bootstrap/retrofit workflows will delete this block when creating a new project.)
-</template_manager_warning>
+Multi-tenant commercial energy curtailment planning engine. Operators import interval meter history, tariff rules, assets, and optional forecasts/sensor readings; the system generates feasible, explainable curtailment/shift/storage plans with savings, risk, rejected-action reasons, operator feedback, replay/backtest evidence, and optional ecosystem alerts/workflows.
 
 ## Tech Stack
 
 | Layer | Technology |
-|-------|-----------|
-| Language | |
-| Framework | |
-| Database | |
-| Hosting | |
-| Package Manager | |
-| Test Runner | |
-| Build Tool | |
-
-## Project Structure
-
-```
-project-name/
-├── [populated by bootstrap/retrofit from PRD Project Structure section (default §9) or codebase scan]
-```
-
-## Key Modules
-
-> **Modules live in `.agent/knowledge/modules/` — one file per module.** See `modules/_index.md` for the catalog. Do NOT add a flat table here — it's a banned append-only pattern. See `CODING_STANDARDS.md` — "Append-Only Knowledge Files Banned."
-
-## Database Schema
-
-| Table | Purpose | Key Fields |
-|-------|---------|-----------|
-| | | |
-
-## External Integrations
-
-| Service | Purpose | Auth Method |
-|---------|---------|------------|
-| | | |
-
-## Environment Variables
-
-| Variable | Purpose | Source |
-|----------|---------|--------|
-| | | |
+|---|---|
+| Language | Nim 2.x |
+| Web | Mummy HTTP + server-rendered Nim templates |
+| UI | HTMX + Tailwind CSS |
+| Database | PostgreSQL 16 + TimescaleDB |
+| Replay | DuckDB embedded |
+| Jobs | Postgres-backed job table + advisory locks |
+| Tests | testament, integration tests, Playwright |
+| Hosting | Docker Compose locally, GHCR image for deployment |
 
 ## Commands
 
-| Action | Command |
-|--------|---------|
-| Dev server | |
-| Run tests | |
-| Run tests (unit only) | |
-| Run tests (integration only) | |
-| Lint/check | |
-| Build | |
-| Migrate DB | |
-| E2E tests | |
-| Start infra | |
-| Stop infra | |
-| Check infra | |
+| Purpose | Command |
+|---|---|
+| Install deps | `nimble install -d` |
+| Dev server | `nimble dev` |
+| Build | `nimble build` |
+| Run tests | `nimble test` |
+| Run tests (unit only) | `nimble test --unit` |
+| Run tests (integration only) | `nimble test --integration` |
+| E2E tests | `npx playwright test` |
+| Lint/check | `nim check src/main.nim` |
+| Migrate | `nimble migrate` |
+| First-run setup | `nimble setup` |
+| Start infra | `docker compose up -d` |
+| Stop infra | `docker compose down` |
+| Check infra | `docker compose ps` |
+| YOLO dry run | `/yolo-dry` |
 
-> **Run tests / Run tests (unit only) / Run tests (integration only):** YOLO's test-tier optimization (see `yolo-subagent-implement.md` Step 4.5) uses all three:
-> - **Run tests** — the FULL suite (unit + integration). Always runs at REGRESSION, Step 7. Populate with the project's canonical full-test command (e.g. `npm test`, `pytest`, `go test ./...`).
-> - **Run tests (unit only)** — a fast-feedback tier that skips DB / cache / queue / browser setup. Populate if the project splits tests by directory or marker (e.g. `npm run test:unit`, `pytest tests/unit`, `go test ./pkg/...`). If no such split exists, set to `N/A` — YOLO sub-agents fall back to the full command and flag `no_test_tier_split`.
-> - **Run tests (integration only)** — unit + in-process integration but NOT E2E over HTTP. Populate if the project splits (e.g. `npm run test:integration`, `pytest tests/integration`). If there is no separate tier, duplicate the "Run tests" value. If there is no test suite at all, set to `N/A`.
->
-> **Start infra / Stop infra / Check infra:** Whatever command this project uses to start/stop/check its local services (Postgres, Redis, NATS, etc.). May be `docker compose up -d`, `brew services start postgresql@16 redis`, `foreman start -f Procfile.dev`, `make dev-up`, `npm run services:up`, or `N/A` if the project has no external services. YOLO Phase 0.3b uses these to ensure infrastructure is running before batch dispatch.
+## Project Structure
 
-## Key Patterns & Conventions
+| Path | Purpose |
+|---|---|
+| `commercial_energy_planner.nimble` | Nim package definition and tasks |
+| `migrations/` | SQL schema migrations |
+| `src/main.nim` | HTTP server + worker entrypoint |
+| `src/config.nim` | Env parsing and defaults |
+| `src/auth/` | API key, JWT, tenant context |
+| `src/db/` | DB pool, migrations, repositories |
+| `src/imports/` | CSV/JSON parser and import service |
+| `src/validation/` | Asset input and tariff rule validation |
+| `src/timeseries/` | Qualified interval loading and gap detection |
+| `src/tariffs/` | Tariff evaluator |
+| `src/forecast/` | Forecast builder |
+| `src/planner/` | Action matrix, feasibility, scoring, core planner |
+| `src/feedback/` | Operator feedback service |
+| `src/replay/` | Replay engine + DuckDB runner |
+| `src/jobs/` | Job runner/repository |
+| `src/integrations/` | Outbox + Hub/Workflow/IoT adapters |
+| `src/ui/` | Server-rendered routes/templates |
+| `src/api/` | API routes and error responses |
+| `tests/fixtures/` | Deterministic import/integration/matrix fixtures |
+| `tests/unit/` | Unit tests, especially matrix and feasibility rules |
+| `tests/integration/` | DB/API integration tests |
+| `tests/e2e/` | Playwright end-to-end flows |
 
-> **Patterns live in `.agent/knowledge/patterns/` — one file per pattern.** See `patterns/_index.md` for the catalog. Do NOT add a flat bullet list here — it's a banned append-only pattern. See `CODING_STANDARDS.md` — "Append-Only Knowledge Files Banned."
+## Shared Foundation
 
-## Gotchas & Lessons Learned
-
-> **Gotchas live in `.agent/knowledge/gotchas/` — one file per gotcha.** See `gotchas/_index.md` for the catalog. `yolo-subagent-implement` writes new gotcha files during Step 9.3; never append to a flat table here. See `CODING_STANDARDS.md` — "Append-Only Knowledge Files Banned."
-
-## Shared Foundation (MUST READ before any implementation)
-
-> **Foundation primitives live in `.agent/knowledge/foundation/` — one file per primitive.** See `foundation/_index.md` for the catalog. The AI MUST read the relevant files **in full** before writing any new code that touches the surface they establish. Do NOT add a flat table here — it's a banned append-only pattern. See `CODING_STANDARDS.md` — "Append-Only Knowledge Files Banned."
+| Concern | Planned Path | Establishes |
+|---|---|---|
+| Config | `src/config.nim` | Env parsing, defaults, feature flags |
+| DB pool | `src/db/db_pool.nim` | Startup/shutdown lifecycle and pooling |
+| Tenant context | `src/auth/tenant_context.nim` | API key/JWT tenant resolution for every query/job |
+| API errors | `src/api/errors.nim` | Standard `{ error: { code, message, details } }` shape |
+| Time-series loader | `src/timeseries/time_series_loader.nim` | Qualified interval selection and quality filtering |
+| Tariff evaluator | `src/tariffs/tariff_evaluator.nim` | Parsed tariff rules and cached evaluator output |
+| Planner core | `src/planner/planner_core.nim` | Shared deterministic planner/replay decisions |
+| Event outbox | `src/integrations/events_outbox.nim` | Retry-safe optional ecosystem events |
+| Snapshot builder | `src/planner/snapshots.nim` | Frozen tenant/site/tariff/constraint inputs |
 
 ## Deep References
 
-> For detailed implementation patterns, read the source directly — don't embed here. Keeps this file lean. When `/deep-study` or `/sync-context` runs, it populates this table and **trims** the corresponding embedded sections above to one-line summaries.
+| Area | Path |
+|---|---|
+| Auth | `src/auth/` |
+| Database | `src/db/`, `migrations/` |
+| Imports | `src/imports/`, `tests/fixtures/imports/` |
+| Coverage matrices | `src/planner/action_matrix.nim`, `src/validation/asset_inputs.nim` |
+| Forecasting | `src/forecast/` |
+| Planning | `src/planner/` |
+| Replay | `src/replay/` |
+| Jobs | `src/jobs/` |
+| Integrations | `src/integrations/` |
+| UI | `src/ui/` |
+| API | `src/api/` |
 
-| Topic | Where to look |
-|-------|--------------|
-| [module name] | `src/[module]/` |
-| Test patterns | `tests/` |
+## Database Schema Overview
+
+Tenant root table plus tenant-scoped `users`, `sites`, `assets`, `interval_readings`, `tariffs`, `imports`, `forecasts`, `curtailment_plans`, `operator_feedback`, `replay_runs`, `job_runs`, `outbox_events`, and `integration_settings`. `interval_readings` is a Timescale hypertable on `observed_at`. All tenant-scoped indexes lead with `tenant_id`.
+
+## Tenant Model
+
+- Tenant context comes from `X-API-Key` hash lookup or JWT `tenant_id` claim.
+- All DB access requires tenant context.
+- `tenants` stores legal/display identity, contact, wordmark, timezone, currency.
+- Plan/feedback/export/notification paths must freeze tenant/site identity snapshots.
+
+## External Integrations
+
+| Integration | Mode | Env Vars |
+|---|---|---|
+| IoT Sensor Data Aggregator | Optional NATS subscription to `sensors.>` | `IOT_ENABLED`, `IOT_NATS_URL`, `IOT_NATS_CREDS` |
+| Notification Hub | Optional REST `POST /api/events` | `NOTIFICATION_HUB_ENABLED`, `NOTIFICATION_HUB_URL`, `NOTIFICATION_HUB_API_KEY` |
+| Workflow Automation Engine | Optional REST manual triggers | `WORKFLOW_ENGINE_ENABLED`, `WORKFLOW_ENGINE_URL`, `WORKFLOW_ENGINE_API_KEY`, workflow IDs |
+| Sentry | Optional errors | `SENTRY_DSN` |
+
+## Key Patterns & Conventions
+
+- Physical feasibility before economics.
+- Rejected actions must be persisted and user-visible.
+- p10/p50/p90 uncertainty labels must match the band used by planner logic.
+- Optional integrations never roll back core planner state.
+- Replay policies must use identical historical inputs and tariff snapshots.
+- No cross-tenant cache entries.
+
+## Environment Variables
+
+See `.env.example` for full list. Mandatory groups: app, auth secrets, database, first-run tenant defaults, planner defaults, optional IoT/Hub/Workflow settings, observability.
+
+## Gotchas
+
+| Gotcha | Mitigation |
+|---|---|
+| Nim ecosystem may lack mature web/testing conventions | Keep HTTP and templates simple; isolate business logic for testament tests. |
+| Timescale hypertable migrations need idempotency | Migrations must safely check extension/table/hypertable state. |
+| DuckDB temp files can drift from UI totals | Replay tests must compare API, UI table, and export totals. |
+| Matrix cells can be missed when enum values expand | Keep coverage matrices and explicit matrix tests as phase close-out gates. |

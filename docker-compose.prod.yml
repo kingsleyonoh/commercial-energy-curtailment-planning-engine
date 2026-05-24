@@ -1,0 +1,35 @@
+services:
+  web:
+    image: ghcr.io/kingsleyonoh/commercial-energy-curtailment-planning-engine:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_MODE: web
+      DATABASE_URL: postgres://energy:energy@db:5432/energy_planner
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+
+  worker:
+    image: ghcr.io/kingsleyonoh/commercial-energy-curtailment-planning-engine:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_MODE: worker
+      DATABASE_URL: postgres://energy:energy@db:5432/energy_planner
+    depends_on:
+      - db
+
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: energy
+      POSTGRES_PASSWORD: energy
+      POSTGRES_DB: energy_planner
+    volumes:
+      - energy_planner_pgdata:/var/lib/postgresql/data
+
+volumes:
+  energy_planner_pgdata:
