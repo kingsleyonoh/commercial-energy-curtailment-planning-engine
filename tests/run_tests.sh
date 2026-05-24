@@ -6,6 +6,7 @@ mode="${1:-all}"
 bash tests/verify_runtime_support_progress.sh
 bash tests/verify_modularity.sh
 bash tests/verify_prd_validation_sweep.sh
+bash tests/verify_security_audit_sweep.sh
 
 if command -v nim >/dev/null 2>&1; then
   case "$mode" in
