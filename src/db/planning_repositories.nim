@@ -1,5 +1,5 @@
 import std/[json, options, strutils, times]
-import std/db_postgres
+import db_connector/db_postgres
 import ../auth/tenant_context
 import ../timeseries/time_series_loader
 import db_pool

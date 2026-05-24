@@ -42,7 +42,7 @@ secret_report="$(bash scripts/scan-secrets.sh --mode all)" || {
 }
 
 grep -q "db_postgres" src/db/migrations.nim || { echo "migration runner must use PostgreSQL driver" >&2; exit 1; }
-grep -q "open(cfg.databaseUrl" src/db/migrations.nim || { echo "migration runner must open DATABASE_URL" >&2; exit 1; }
+grep -q "openPostgres(cfg.databaseUrl" src/db/migrations.nim || { echo "migration runner must open DATABASE_URL through shared PostgreSQL URL parser" >&2; exit 1; }
 grep -q "schema_migrations" src/db/migrations.nim || { echo "migration runner must check schema_migrations ledger" >&2; exit 1; }
 grep -q "INSERT INTO schema_migrations" src/db/migrations.nim || { echo "migration runner must record applied migrations" >&2; exit 1; }
 grep -q "db.exec(sql(migration.sql))" src/db/migrations.nim || { echo "migration runner must execute migration SQL" >&2; exit 1; }

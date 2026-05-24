@@ -1,4 +1,4 @@
-import std/[algorithm, json, times]
+import std/[algorithm, json, strutils, times]
 import ../config
 
 proc normalizedObservedAt*(row: JsonNode): string =
@@ -22,7 +22,7 @@ proc detectMissingIntervals*(siteId: string; acceptedRows: seq[JsonNode]; cfg: A
   for idx in 0 ..< sortedRows.len - 1:
     let current = parseObservedAt(sortedRows[idx].normalizedObservedAt)
     let next = parseObservedAt(sortedRows[idx + 1].normalizedObservedAt)
-    var cursor = current + initDuration(minutes = cfg.defaultIntervalMins)
+    var cursor = current + initDuration(minutes = cfg.planner.intervalMins)
     while cursor < next:
       result.add(readingRowForGap(siteId, sortedRows[idx]{"source"}.getStr, cursor))
-      cursor = cursor + initDuration(minutes = cfg.defaultIntervalMins)
+      cursor = cursor + initDuration(minutes = cfg.planner.intervalMins)

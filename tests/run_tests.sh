@@ -8,6 +8,7 @@ bash tests/verify_modularity.sh
 bash tests/verify_prd_validation_sweep.sh
 bash tests/verify_phase1_prd_validation_sweep.sh
 bash tests/verify_security_audit_sweep.sh
+bash tests/verify_phase1_security_audit_sweep.sh
 bash tests/verify_phase1_core_schema.sh
 bash tests/verify_batch_007.sh
 bash tests/verify_batch_007_validation_recovery.sh
@@ -17,6 +18,8 @@ bash tests/verify_batch_009.sh
 bash tests/verify_batch_009_validation_recovery.sh
 bash tests/verify_batch_010_validation_recovery.sh
 bash tests/verify_batch_012_stale_forecast_recovery.sh
+bash tests/verify_batch_013_e2e_gate_honesty.sh
+bash tests/verify_batch_013_runnable_server_preflight.sh
 bash tests/verify_playwright_npx_resolution.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then

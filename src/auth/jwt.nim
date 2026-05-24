@@ -1,7 +1,8 @@
-import std/[json, times, strutils, base64, options, os, osproc]
+import std/[json, times, strutils, base64, options]
 import ../config
 import tenant_context
 import api_keys
+import sha256_hmac
 
 proc base64UrlEncode(value: string): string =
   result = encode(value).replace("+", "-").replace("/", "_").replace("=", "")
@@ -15,13 +16,7 @@ proc base64UrlDecode(value: string): string =
 proc hmacSha256*(unsignedToken: string; cfg: AppConfig): string =
   if cfg.jwtSecret.len == 0:
     raise newException(ValueError, "JWT_SECRET is required")
-  let path = getTempDir() / ("cep-jwt-" & $now().utc.toTime.toUnix & ".txt")
-  writeFile(path, unsignedToken)
-  defer:
-    try: removeFile(path)
-    except OSError: discard
-  let raw = execProcess("openssl", args = ["dgst", "-sha256", "-hmac", cfg.jwtSecret, "-binary", path])
-  base64UrlEncode(raw)
+  base64UrlEncode(hmacSha256Bytes(cfg.jwtSecret, unsignedToken))
 
 proc issueJwt*(cfg: AppConfig; ctx: TenantContext; expiresInSeconds: int = 8 * 60 * 60): string =
   if ctx.userId.isNone:

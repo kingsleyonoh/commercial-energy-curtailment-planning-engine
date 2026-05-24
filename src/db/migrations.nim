@@ -1,5 +1,7 @@
-import std/[algorithm, db_postgres, os, strutils]
+import std/[algorithm, os, strutils]
+import db_connector/db_postgres
 import ../config
+import db_pool
 
 type
   Migration* = object
@@ -70,7 +72,7 @@ proc applyMigration(db: DbConn; migration: Migration): bool =
 
 proc runMigrations*(cfg: AppConfig; dir = "migrations"): int =
   let plan = migrationPlan(dir)
-  let db = open(cfg.databaseUrl, "", "", "")
+  let db = openPostgres(cfg.databaseUrl)
   try:
     ensureMigrationLedger(db)
     for migration in plan:

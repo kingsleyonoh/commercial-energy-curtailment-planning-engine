@@ -1,5 +1,5 @@
 import std/[json, options, strutils]
-import std/db_postgres
+import db_connector/db_postgres
 import ../config
 import db_pool
 import json_helpers

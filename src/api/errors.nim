@@ -9,6 +9,8 @@ type
     ecConflict = "CONFLICT"
     ecTenantRequired = "TENANT_REQUIRED"
     ecServiceUnavailable = "SERVICE_UNAVAILABLE"
+    ecRateLimited = "RATE_LIMITED"
+    ecPayloadTooLarge = "PAYLOAD_TOO_LARGE"
     ecInternal = "INTERNAL_ERROR"
 
   ApiError* = object
@@ -24,7 +26,7 @@ proc newApiError*(code: ApiErrorCode; message: string; details: JsonNode = newJA
 proc toJson*(err: ApiError): JsonNode =
   %*{
     "error": {
-      "code": err.errorCodeString,
+      "code": errorCodeString(err.code),
       "message": err.message,
       "details": err.details,
       "timestamp": now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
@@ -40,4 +42,6 @@ proc statusFor*(code: ApiErrorCode): int =
   of ecConflict: 409
   of ecTenantRequired: 401
   of ecServiceUnavailable: 503
+  of ecRateLimited: 429
+  of ecPayloadTooLarge: 413
   of ecInternal: 500

@@ -1,5 +1,5 @@
 import std/[json, options, strutils]
-import std/db_postgres
+import db_connector/db_postgres
 import ../auth/tenant_context
 import db_pool
 

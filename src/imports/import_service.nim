@@ -50,11 +50,13 @@ proc sourcePriorityRank*(source: string; cfg: AppConfig): int =
 
 proc statusFor(validCount, invalidCount: int): string =
   if validCount == 0 and invalidCount > 0: "failed"
-  elif invalidCount > 0: "completed_with_errors"
-  else: "completed"
-
-proc parseImportPayload*(body: JsonNode): seq[JsonNode] =
-  import_parsers.parseImportPayload(body)
+  elif invalidCount > 0: "completed_with_errors" else: "completed"
+proc parseImportPayload*(body: JsonNode): seq[JsonNode] = import_parsers.parseImportPayload(body)
+proc ensureImportPayloadWithinLimit*(cfg: AppConfig; body: JsonNode) =
+  if body.isNil or cfg.maxUploadBytes <= 0: return
+  if body.hasKey("content") and body{"content"}.getStr.len > cfg.maxUploadBytes: raise newException(ValueError, "import content exceeds MAX_UPLOAD_BYTES")
+proc checkedImportRows(cfg: AppConfig; body: JsonNode): seq[JsonNode] =
+  ensureImportPayloadWithinLimit(cfg, body); parseImportPayload(body)
 
 proc baseReport(ctx: TenantContext; body: JsonNode; kind: ImportKind): ImportReport =
   ImportReport(tenantId: ctx.tenantId, siteId: body{"site_id"}.getStr,
@@ -65,14 +67,10 @@ proc addError(report: var ImportReport; row: int; code, message: string) =
   report.errorReport.add(ImportRowError(row: row, code: code, message: message))
   inc report.invalidCount
 
-proc finish(report: var ImportReport) =
-  report.status = statusFor(report.validCount, report.invalidCount)
-
+proc finish(report: var ImportReport) = report.status = statusFor(report.validCount, report.invalidCount)
 proc rowNumber(row: JsonNode; idx: int): int =
   if row.hasKey("_row"): row{"_row"}.getInt else: idx + 1
-proc rowMatchesTenant(row: JsonNode; ctx: TenantContext): bool =
-  not row.hasKey("tenant_id") or row{"tenant_id"}.getStr == ctx.tenantId
-
+proc rowMatchesTenant(row: JsonNode; ctx: TenantContext): bool = not row.hasKey("tenant_id") or row{"tenant_id"}.getStr == ctx.tenantId
 proc rejectTenantMismatch(report: var ImportReport; rowNo: int) =
   report.addError(rowNo, "tenant_isolation_violation", "row tenant_id does not match tenant context")
 
@@ -87,13 +85,13 @@ proc resolveImportSite*(pool: DbPool; ctx: TenantContext; body: JsonNode; report
   if siteId.len == 0 and siteName.len == 0:
     report.addError(0, "SITE_NOT_FOUND", "site_id is required for tenant-scoped import")
     report.finish()
-    report.persistImportReport(pool, ctx)
+    persistImportReport(pool, ctx, report)
     return false
   let site = findSiteForImport(pool, ctx, siteId, siteName)
   if site.isNone:
     report.addError(0, "SITE_NOT_FOUND", "site was not found for tenant context")
     report.finish()
-    report.persistImportReport(pool, ctx)
+    persistImportReport(pool, ctx, report)
     return false
   report.siteId = site.get.id
   true
@@ -111,6 +109,9 @@ proc rowQuality(row: JsonNode): string =
 
 proc rowSource(row: JsonNode): string =
   if row{"source"}.getStr.len > 0: row{"source"}.getStr else: "csv"
+
+proc optionalObject(row: JsonNode; key: string): JsonNode =
+  if row.hasKey(key) and row{key}.kind == JObject: row{key} else: newJObject()
 
 proc assetTelemetry(row: JsonNode): JsonNode =
   if row.hasKey("telemetry") and row{"telemetry"}.kind == JObject: row{"telemetry"}
@@ -145,7 +146,7 @@ proc finalizeReadingRows(pool: DbPool; ctx: TenantContext; cfg: AppConfig; repor
 proc importReadings*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikReadings)
   if not resolveImportSite(pool, ctx, body, result): return
-  let rows = parseImportPayload(body)
+  let rows = checkedImportRows(cfg, body)
   var acceptedByInterval = initTable[string, JsonNode]()
   var missingMarkers = initTable[string, bool]()
   result.rowCount = rows.len
@@ -174,12 +175,12 @@ proc importReadings*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: Jso
     inc result.validCount
   finalizeReadingRows(pool, ctx, cfg, result, acceptedByInterval, missingMarkers)
   result.finish()
-  result.persistImportReport(pool, ctx)
+  persistImportReport(pool, ctx, result)
 
 proc importTariffs*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikTariffs)
   if not resolveImportSite(pool, ctx, body, result): return
-  let rows = parseImportPayload(body)
+  let rows = checkedImportRows(cfg, body)
   result.rowCount = rows.len
   for idx, row in rows:
     let rowNo = rowNumber(row, idx)
@@ -201,12 +202,12 @@ proc importTariffs*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: Json
       persistImportedTariff(pool, ctx, result.siteId, row{"name"}.getStr, tariffType,
         row{"currency"}.getStr, row{"rules"}, row{"status"}.getStr)
   result.finish()
-  result.persistImportReport(pool, ctx)
+  persistImportReport(pool, ctx, result)
 
 proc importAssets*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikAssets)
   if not resolveImportSite(pool, ctx, body, result): return
-  let rows = parseImportPayload(body)
+  let rows = checkedImportRows(cfg, body)
   result.rowCount = rows.len
   for idx, row in rows:
     let rowNo = rowNumber(row, idx)
@@ -225,12 +226,12 @@ proc importAssets*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonN
       persistImportedAsset(pool, ctx, result.siteId, assetType, row{"name"}.getStr,
         rowFloat(row, "capacity_kw"), rowFloat(row, "capacity_kwh"), constraints)
   result.finish()
-  result.persistImportReport(pool, ctx)
+  persistImportReport(pool, ctx, result)
 
 proc importForecasts*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikForecast)
   if not resolveImportSite(pool, ctx, body, result): return
-  let rows = parseImportPayload(body)
+  let rows = checkedImportRows(cfg, body)
   result.rowCount = rows.len
   for idx, row in rows:
     let rowNo = rowNumber(row, idx)
@@ -244,6 +245,6 @@ proc importForecasts*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: Js
       result.records.add(row)
       persistImportedForecast(pool, ctx, result.siteId, row{"forecast_at"}.getStr,
         row{"window_start"}.getStr, row{"window_end"}.getStr, row{"p10"}, row{"p50"}, row{"p90"},
-        row{"input_snapshot"}, "ready", "")
+        optionalObject(row, "input_snapshot"), "ready", "")
   result.finish()
-  result.persistImportReport(pool, ctx)
+  persistImportReport(pool, ctx, result)

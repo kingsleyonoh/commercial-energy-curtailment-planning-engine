@@ -41,6 +41,21 @@ type
     apiKeyPepper*: string
     databaseUrl*: string
     dbPoolSize*: int
+    maxUploadBytes*: int
+    trustedProxyHeaders*: bool
+    rateLimitWindowSeconds*: int
+    rateLimitTenantRegisterPerMinute*: int
+    rateLimitAuthLoginPerMinute*: int
+    rateLimitTenantProfilePerMinute*: int
+    rateLimitSiteWritePerMinute*: int
+    rateLimitSiteReadPerMinute*: int
+    rateLimitAssetWritePerMinute*: int
+    rateLimitAssetReadPerMinute*: int
+    rateLimitImportPerMinute*: int
+    rateLimitForecastWritePerMinute*: int
+    rateLimitForecastReadPerMinute*: int
+    rateLimitPlanWritePerMinute*: int
+    rateLimitPlanReadPerMinute*: int
     defaultTenantName*: string
     defaultAdminEmail*: string
     defaultAdminPassword*: string
@@ -70,13 +85,13 @@ proc envBool(name: string; defaultValue: bool): bool =
   let value = getEnv(name)
   if value.len == 0:
     return defaultValue
-  case value.normalized
+  case value.normalize
   of "true", "1", "yes", "on": true
   of "false", "0", "no", "off": false
   else: raise newException(ValueError, "Invalid boolean for " & name & ": " & value)
 
 proc parseAppMode(value: string): AppMode =
-  case value.normalized
+  case value.normalize
   of "web": amWeb
   of "worker": amWorker
   else: raise newException(ValueError, "APP_MODE must be web or worker")
@@ -122,6 +137,21 @@ proc loadConfig*(): AppConfig =
     apiKeyPepper: envStr("API_KEY_PEPPER", "change-me"),
     databaseUrl: envStr("DATABASE_URL", "postgres://placeholder:placeholder@localhost:5432/energy_planner"),
     dbPoolSize: envInt("DB_POOL_SIZE", 10),
+    maxUploadBytes: envInt("MAX_UPLOAD_BYTES", 1048576),
+    trustedProxyHeaders: envBool("TRUST_PROXY_HEADERS", false),
+    rateLimitWindowSeconds: envInt("RATE_LIMIT_WINDOW_SECONDS", 60),
+    rateLimitTenantRegisterPerMinute: envInt("RATE_LIMIT_TENANT_REGISTER_PER_MINUTE", 5),
+    rateLimitAuthLoginPerMinute: envInt("RATE_LIMIT_AUTH_LOGIN_PER_MINUTE", 10),
+    rateLimitTenantProfilePerMinute: envInt("RATE_LIMIT_TENANT_PROFILE_PER_MINUTE", 120),
+    rateLimitSiteWritePerMinute: envInt("RATE_LIMIT_SITE_WRITE_PER_MINUTE", 60),
+    rateLimitSiteReadPerMinute: envInt("RATE_LIMIT_SITE_READ_PER_MINUTE", 120),
+    rateLimitAssetWritePerMinute: envInt("RATE_LIMIT_ASSET_WRITE_PER_MINUTE", 60),
+    rateLimitAssetReadPerMinute: envInt("RATE_LIMIT_ASSET_READ_PER_MINUTE", 120),
+    rateLimitImportPerMinute: envInt("RATE_LIMIT_IMPORT_PER_MINUTE", 20),
+    rateLimitForecastWritePerMinute: envInt("RATE_LIMIT_FORECAST_WRITE_PER_MINUTE", 30),
+    rateLimitForecastReadPerMinute: envInt("RATE_LIMIT_FORECAST_READ_PER_MINUTE", 120),
+    rateLimitPlanWritePerMinute: envInt("RATE_LIMIT_PLAN_WRITE_PER_MINUTE", 30),
+    rateLimitPlanReadPerMinute: envInt("RATE_LIMIT_PLAN_READ_PER_MINUTE", 120),
     defaultTenantName: envStr("DEFAULT_TENANT_NAME", "Default Facilities Operator"),
     defaultAdminEmail: envStr("DEFAULT_ADMIN_EMAIL", "admin@example.com"),
     defaultAdminPassword: envStr("DEFAULT_ADMIN_PASSWORD", "change-me"),
@@ -138,3 +168,7 @@ proc requireProductionSecrets*(cfg: AppConfig) =
       raise newException(ValueError, "JWT_SECRET must be set in production")
     if cfg.apiKeyPepper == "change-me":
       raise newException(ValueError, "API_KEY_PEPPER must be set in production")
+    if cfg.defaultAdminPassword == "change-me":
+      raise newException(ValueError, "DEFAULT_ADMIN_PASSWORD must be set in production")
+    if cfg.defaultAdminEmail == "admin@example.com":
+      raise newException(ValueError, "DEFAULT_ADMIN_EMAIL must be set in production")

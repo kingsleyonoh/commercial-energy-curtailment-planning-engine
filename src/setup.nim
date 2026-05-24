@@ -4,6 +4,7 @@ import db/migrations
 import db/[db_pool, repositories]
 
 proc runSetup*(cfg: AppConfig) =
+  requireProductionSecrets(cfg)
   let count = runMigrations(cfg)
   echo fmt"migrations applied: {count}"
   let pool = newDbPool(cfg)

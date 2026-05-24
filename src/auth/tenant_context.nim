@@ -38,7 +38,7 @@ proc fromApiKeyLookup*(tenantId, tenantName: string): TenantContext =
 proc fromJwtClaims*(tenantId, tenantName, userId, role: string): TenantContext =
   if tenantId.len == 0 or userId.len == 0:
     raise newException(ValueError, "JWT tenant_id and user_id claims are required")
-  let parsedRole = case role.normalized
+  let parsedRole = case role.normalize
     of "admin": trAdmin
     of "operator": trOperator
     of "analyst": trAnalyst

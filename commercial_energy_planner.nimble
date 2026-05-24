@@ -10,6 +10,7 @@ requires "nim >= 2.0.0"
 requires "mummy >= 0.4.0"
 requires "jsony >= 1.1.5"
 requires "uuids >= 0.1.11"
+requires "db_connector >= 0.1.0"
 
 task dev, "Run the web process locally":
   exec "nim c -r src/main.nim"
