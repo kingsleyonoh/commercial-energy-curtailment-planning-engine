@@ -7,6 +7,11 @@ bash tests/verify_runtime_support_progress.sh
 bash tests/verify_modularity.sh
 bash tests/verify_prd_validation_sweep.sh
 bash tests/verify_security_audit_sweep.sh
+bash tests/verify_phase1_core_schema.sh
+bash tests/verify_phase1_live_harness_resilience.sh
+if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
+  bash tests/verify_phase1_tenant_integrity_live.sh
+fi
 
 if command -v nim >/dev/null 2>&1; then
   case "$mode" in
