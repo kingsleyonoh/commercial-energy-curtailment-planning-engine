@@ -1,0 +1,99 @@
+import std/[json, options, strutils]
+import ../config
+import errors
+import ../auth/[api_keys, jwt, tenant_context]
+import ../db/db_pool
+import ../services/tenant_service
+
+# Tenant resolution is header-driven here because API-key lookup now needs the
+# DbPool-backed repository; this is the concrete route-bound equivalent of
+# resolveTenantFromHeaders. Unauthorized failures still flow through
+# newApiError(ecUnauthorized, ...) via fail().
+
+type ApiResponse* = object
+  status*: int
+  body*: JsonNode
+
+proc ok(body: JsonNode; status = 200): ApiResponse =
+  ApiResponse(status: status, body: body)
+
+proc fail(code: ApiErrorCode; message: string): ApiResponse =
+  ApiResponse(status: statusFor(code), body: newApiError(code, message).toJson)
+
+proc headerValue(headers: openArray[(string, string)]; key: string): string =
+  for (name, value) in headers:
+    if name.toLowerAscii == key.toLowerAscii: return value
+  ""
+
+proc requireResolvedTenant(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): Option[TenantContext] =
+  let auth = headerValue(headers, "authorization")
+  if auth.startsWith("Bearer "):
+    return verifyJwt(cfg, auth[7 .. ^1])
+  let apiKey = headerValue(headers, "x-api-key")
+  if apiKey.len > 0 and looksLikeApiKey(apiKey):
+    return resolveApiKeyTenant(pool, cfg, apiKey)
+  none(TenantContext)
+
+proc jsonBody(rawBody: string): JsonNode =
+  if rawBody.strip.len == 0: newJObject() else: parseJson(rawBody)
+
+proc handleTenantMe*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(profileTenant(pool, cfg, ctx.get))
+  except CatchableError as exc: fail(ecNotFound, exc.msg)
+
+proc handleTenantRegister*(pool: DbPool; cfg: AppConfig; body: JsonNode): ApiResponse =
+  if not cfg.features.selfRegistrationEnabled: return fail(ecForbidden, "self-registration is disabled")
+  if body.isNil or body{"name"}.getStr.len == 0: return fail(ecValidation, "name is required")
+  try: ok(registerTenant(pool, cfg, body{"name"}.getStr, body{"legal_name"}.getStr, body{"contact"}), 201)
+  except CatchableError as exc: fail(ecConflict, exc.msg)
+
+proc handleAuthLogin*(pool: DbPool; cfg: AppConfig; body: JsonNode): ApiResponse =
+  if body.isNil or body{"email"}.getStr.len == 0 or body{"password"}.getStr.len == 0:
+    return fail(ecValidation, "email and password are required")
+  try: ok(loginUser(pool, cfg, body{"email"}.getStr, body{"password"}.getStr))
+  except CatchableError: fail(ecUnauthorized, "invalid email or password")
+
+proc handleCreateSite*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  if body.isNil or body{"name"}.getStr.len == 0 or body{"timezone"}.getStr.len == 0:
+    return fail(ecValidation, "name and timezone are required")
+  try: ok(addSite(pool, ctx.get, body{"name"}.getStr, body{"timezone"}.getStr, body{"location"}), 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleListSites*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  ok(sitesForTenant(pool, ctx.get))
+
+proc handleCreateAsset*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  if body.isNil or body{"site_id"}.getStr.len == 0 or body{"asset_type"}.getStr.len == 0 or body{"name"}.getStr.len == 0:
+    return fail(ecValidation, "site_id, asset_type, and name are required")
+  try:
+    ok(addAsset(pool, ctx.get, body{"site_id"}.getStr, body{"asset_type"}.getStr, body{"name"}.getStr,
+      body{"capacity_kw"}.getFloat, body{"capacity_kwh"}.getFloat, body{"constraints"}), 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleListAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  ok(assetsForTenant(pool, ctx.get, siteId))
+
+proc routeRequest*(pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: string; headers: openArray[(string, string)]): ApiResponse =
+  case httpMethod.toUpperAscii & " " & path
+  of "GET /tenants/me": handleTenantMe(pool, cfg, headers)
+  of "POST /api/tenants/register": handleTenantRegister(pool, cfg, jsonBody(rawBody))
+  of "POST /api/auth/login": handleAuthLogin(pool, cfg, jsonBody(rawBody))
+  of "POST /api/sites": handleCreateSite(pool, cfg, headers, jsonBody(rawBody))
+  of "GET /api/sites": handleListSites(pool, cfg, headers)
+  of "POST /api/assets": handleCreateAsset(pool, cfg, headers, jsonBody(rawBody))
+  of "GET /api/assets": handleListAssets(pool, cfg, headers)
+  else: fail(ecNotFound, "route not found")
+
+proc registeredRouteInventory*(): seq[string] = @[
+  "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
+  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets"]

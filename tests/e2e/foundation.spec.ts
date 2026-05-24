@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './playwright_test';
 import { readFile } from 'node:fs/promises';
 
 async function readFoundationDocs() {
@@ -67,4 +67,34 @@ test('BUNDLE_DYNAMIC_IMPORT_AUDIT_PASS baseline keeps Phase 0 frontend bundle em
   expect(design).toContain('first-load JS under 150KB compressed');
   expect(design).toContain('load charting only on dashboard/replay routes');
   expect(runtimeDeps).toEqual([]);
+});
+
+const apiBaseUrl = process.env.E2E_BASE_URL ?? '';
+
+test.describe('Batch 007 API endpoint coverage', () => {
+  test.skip(apiBaseUrl.length === 0, 'Set E2E_BASE_URL to a running Nim/Mummy server for real endpoint E2E.');
+
+  test('self-registration, tenant profile, site, and asset endpoints work over HTTP', async ({ request }) => {
+    const suffix = Date.now();
+    const registration = await request.post(`${apiBaseUrl}/api/tenants/register`, {
+      data: { name: `E2E Facilities ${suffix}`, legal_name: `E2E Facilities ${suffix} Ltd`, contact: { email: `ops-${suffix}@example.invalid` } }
+    });
+    expect(registration.status()).toBe(201);
+    const registered = await registration.json();
+    expect(registered.apiKey).toMatch(/^cep_live_/);
+
+    const authHeaders = { 'X-API-Key': registered.apiKey };
+    const profile = await request.get(`${apiBaseUrl}/tenants/me`, { headers: authHeaders });
+    expect(profile.status()).toBe(200);
+    await request.post(`${apiBaseUrl}/api/auth/login`, { data: { email: 'missing@example.invalid', password: 'bad' } });
+
+    const site = await request.post(`${apiBaseUrl}/api/sites`, { headers: authHeaders, data: { name: `Plant ${suffix}`, timezone: 'UTC', location: {} } });
+    expect(site.status()).toBe(201);
+    const siteBody = await site.json();
+    expect((await request.get(`${apiBaseUrl}/api/sites`, { headers: authHeaders })).status()).toBe(200);
+
+    const asset = await request.post(`${apiBaseUrl}/api/assets`, { headers: authHeaders, data: { site_id: siteBody.id, asset_type: 'building_load', name: `Load ${suffix}`, constraints: {} } });
+    expect(asset.status()).toBe(201);
+    expect((await request.get(`${apiBaseUrl}/api/assets`, { headers: authHeaders })).status()).toBe(200);
+  });
 });

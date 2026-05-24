@@ -1,4 +1,5 @@
 import std/[locks, options]
+import std/db_postgres
 import ../config
 
 type
@@ -33,6 +34,10 @@ proc stop*(pool: DbPool) =
 proc requireStarted*(pool: DbPool) =
   if pool.isNil or pool.state != dpsStarted:
     raise newException(ValueError, "database pool must be started before use")
+
+proc openConnection*(pool: DbPool): DbConn =
+  requireStarted(pool)
+  open(pool.databaseUrl, "", "", "")
 
 proc close*(pool: DbPool) =
   if not pool.isNil:
