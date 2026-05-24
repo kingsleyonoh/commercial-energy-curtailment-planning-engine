@@ -201,6 +201,11 @@ foreach ($file in $files) {
         # don't flag any secret-shape match on this line.
         if (Test-AllowListed -Snippet $line) { continue }
 
+        # Cheap literal prefilter before the full regex catalogue. Large
+        # markdown/runtime logs contain many long prose lines; only lines with
+        # plausible secret markers need the expensive pattern loop below.
+        if ($line -notmatch '(eyJ|sk_|pk_|ghp_|gho_|github_pat_|glpat-|xoxb-|xoxp-|AKIA|ASIA|AIza|sk-|sk-ant-|postgres://|postgresql://|mongodb://|mongodb\+srv://|Authorization:|authorization:|api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|bearer|Bearer|password|passwd|client[_-]?secret|_live_|_test_)') { continue }
+
         foreach ($pat in $secretPatterns) {
             if ($line -match $pat.Pattern) {
                 $snippet = $line.Trim()

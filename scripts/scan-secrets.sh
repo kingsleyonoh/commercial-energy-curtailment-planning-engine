@@ -145,6 +145,14 @@ while IFS= read -r FILE; do
             continue
         fi
 
+        # Cheap literal prefilter before the full regex catalogue. Large
+        # markdown/runtime logs contain many long prose lines; only lines with
+        # plausible secret markers need the expensive pattern loop below.
+        case "$LINE" in
+            *eyJ*|*sk_*|*pk_*|*ghp_*|*gho_*|*github_pat_*|*glpat-*|*xoxb-*|*xoxp-*|*AKIA*|*ASIA*|*AIza*|*sk-*|*sk-ant-*|*postgres://*|*postgresql://*|*mongodb://*|*mongodb+srv://*|*Authorization:*|*authorization:*|*api_key*|*api-key*|*apikey*|*secret_key*|*secret-key*|*access_token*|*access-token*|*auth_token*|*auth-token*|*bearer*|*Bearer*|*password*|*passwd*|*client_secret*|*client-secret*|*_live_*|*_test_*) ;;
+            *) continue ;;
+        esac
+
         # Try every secret pattern; first match wins (one per line is enough)
         for IDX in "${!SECRET_PATTERNS[@]}"; do
             PATTERN="${SECRET_PATTERNS[$IDX]}"

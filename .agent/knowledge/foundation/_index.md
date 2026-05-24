@@ -6,6 +6,9 @@
 
 | File | Summary |
 |------|---------|
+| `core-config-loading.md` | Central env parsing, feature flags, planner defaults, source priority, and production secret checks. |
+| `db-pool-lifecycle.md` | DB pool startup/shutdown lifecycle and migration entrypoint contract. |
+| `tenant-error-and-planner-patterns.md` | Tenant context, API errors, tariff cache keys, qualified readings, planner validation, and outbox event shell. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real foundation primitive exists. |
 
 ## What belongs here
