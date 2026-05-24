@@ -95,6 +95,24 @@ suite "batch 009 forecast and planner API contracts":
     check ($decision.rejectedActions).contains("comfort_limit")
     check ($decision.selectedActions).contains("do_nothing")
 
+  test "test_stale_forecast_core_does_not_select_do_nothing":
+    let ctx = fromApiKeyLookup("tenant-a", "Tenant A")
+    let input = PlannerInput(tenantId: "tenant-a", siteId: "site-a", tariffId: "tariff-a",
+      confidenceBand: cbP90, forecastBandKw: 80, inputSnapshot: %*{"forecast": {"status": "ready"}})
+    let tariff = PlannerTariff(id: "tariff-a", tariffType: "critical_peak", currency: "GBP", rules: %*{"peak_rate": 2.0})
+    let battery = PlannerAsset(id: "battery-a", assetType: "battery", capacityKw: 50, capacityKwh: 100,
+      constraints: %*{"meter_kw": 80, "forecast_kw": 80, "battery_soc": 80, "min_soc": 20, "max_cycles": 2, "cycles_used": 0})
+    let decision = generateCurtailmentPlan(ctx, input, tariff, @[battery], true)
+    check ($decision.rejectedActions).contains("stale_forecast")
+    check decision.selectedActions.len == 0
+
+  test "test_plan_with_stale_forecast_is_failed_not_ready":
+    let decision = PlannerDecision(selectedActions: %*[{"action_type": "do_nothing"}],
+      rejectedActions: %*[{"code": "stale_forecast"}], savingsEstimate: %*{}, riskSummary: %*{})
+    let status = planStatusForDecision(decision, true)
+    check status[0] == "failed"
+    check status[1] == staleForecastFailureReason
+
   test "test_plan_rejects_forecast_site_mismatch":
     expect ValueError:
       ensureForecastMatchesPlanSite("site-a", %*{"site_id": "site-b"})

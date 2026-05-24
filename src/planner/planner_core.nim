@@ -177,7 +177,7 @@ proc generateCurtailmentPlan*(ctx: TenantContext; input: PlannerInput; tariff: P
     elif asset.assetType in ["building_load", "flexible_process"]:
       addCurtailAction(asset, input, tariff, curtailAllowed, staleForecast, selected, rejected, selectedSavings)
       addShiftLoadAction(asset, input, tariff, staleForecast, selected, rejected, selectedSavings)
-  if selected.len == 0:
+  if selected.len == 0 and not staleForecast:
     selected.add(%*{"action_type": "do_nothing", "reason": "no feasible savings-positive action after physical constraints"})
   addBindingRejections(rejected, binding)
   makeDecision(input, tariff, selected, rejected, binding, selectedSavings)

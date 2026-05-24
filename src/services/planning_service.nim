@@ -31,6 +31,13 @@ proc planJson(record: CurtailmentPlanRecord): JsonNode =
     "risk_summary": record.riskSummary, "failure_reason": record.failureReason,
     "expires_at": record.expiresAt}
 
+const staleForecastFailureReason* = "stale forecast cannot be used for a new plan without explicit override"
+
+proc planStatusForDecision*(decision: PlannerDecision; stale: bool): (string, string) =
+  if stale: ("failed", staleForecastFailureReason)
+  elif decision.selectedActions.len > 0: ("ready", "")
+  else: ("failed", "no feasible planner action")
+
 proc parseUtc(value: string): DateTime =
   parse(value.strip, "yyyy-MM-dd'T'HH:mm:ss'Z'", utc())
 
@@ -120,10 +127,10 @@ proc createPlan*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNod
   var assets: seq[PlannerAsset] = @[]
   for asset in listAssetsForPlan(pool, ctx, siteId): assets.add(asset.toPlannerAsset)
   let decision = generateCurtailmentPlan(ctx, input, tariff.get.toPlannerTariff, assets, stale)
-  let status = if decision.selectedActions.len > 0: "ready" else: "failed"
+  let planStatus = planStatusForDecision(decision, stale)
   let record = persistCurtailmentPlan(pool, ctx, siteId, tariff.get.id, body{"forecast_id"}.getStr,
-    $band, status, snapshot, decision.selectedActions, decision.rejectedActions,
-    decision.savingsEstimate, decision.riskSummary, "")
+    $band, planStatus[0], snapshot, decision.selectedActions, decision.rejectedActions,
+    decision.savingsEstimate, decision.riskSummary, planStatus[1])
   planJson(record)
 
 proc listPlans*(pool: DbPool; ctx: TenantContext; siteId = ""; status = ""): JsonNode =
