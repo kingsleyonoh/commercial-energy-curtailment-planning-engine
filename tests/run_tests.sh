@@ -3,6 +3,8 @@ set -euo pipefail
 mode="${1:-all}"
 
 ./tests/verify_foundation.sh
+bash tests/verify_runtime_support_progress.sh
+bash tests/verify_modularity.sh
 
 if command -v nim >/dev/null 2>&1; then
   case "$mode" in

@@ -81,6 +81,37 @@ proc parseAppMode(value: string): AppMode =
   of "worker": amWorker
   else: raise newException(ValueError, "APP_MODE must be web or worker")
 
+proc loadFeatureFlags(): FeatureFlags =
+  FeatureFlags(
+    iotEnabled: envBool("IOT_ENABLED", false),
+    notificationHubEnabled: envBool("NOTIFICATION_HUB_ENABLED", false),
+    workflowEngineEnabled: envBool("WORKFLOW_ENGINE_ENABLED", false),
+    selfRegistrationEnabled: envBool("SELF_REGISTRATION_ENABLED", true),
+    metricsEnabled: envBool("METRICS_ENABLED", true)
+  )
+
+proc loadIntegrationConfig(): IntegrationConfig =
+  IntegrationConfig(
+    natsUrl: envStr("IOT_NATS_URL", "nats://localhost:4222"),
+    natsCredsPath: envStr("IOT_NATS_CREDS", ""),
+    notificationHubUrl: envStr("NOTIFICATION_HUB_URL", "http://localhost:3847"),
+    notificationHubApiKey: envStr("NOTIFICATION_HUB_API_KEY", ""),
+    workflowEngineUrl: envStr("WORKFLOW_ENGINE_URL", "https://workflows.kingsleyonoh.com"),
+    workflowEngineApiKey: envStr("WORKFLOW_ENGINE_API_KEY", ""),
+    workflowPlanApprovalId: envStr("WORKFLOW_PLAN_APPROVAL_ID", ""),
+    workflowPeakRiskId: envStr("WORKFLOW_PEAK_RISK_ID", "")
+  )
+
+proc loadPlannerDefaults(): PlannerDefaults =
+  PlannerDefaults(
+    intervalMins: envInt("DEFAULT_INTERVAL_MINS", 15),
+    forecastMinHistoryDays: envInt("FORECAST_MIN_HISTORY_DAYS", 14),
+    forecastPreferredHistoryDays: envInt("FORECAST_PREFERRED_HISTORY_DAYS", 90),
+    planExpiryMinutes: envInt("PLAN_EXPIRY_MINUTES", 120),
+    defaultConfidenceBand: envStr("DEFAULT_CONFIDENCE_BAND", "p90"),
+    sourcePriority: SourcePriority
+  )
+
 proc loadConfig*(): AppConfig =
   result = AppConfig(
     appEnv: envStr("APP_ENV", "development"),
@@ -96,31 +127,9 @@ proc loadConfig*(): AppConfig =
     defaultAdminPassword: envStr("DEFAULT_ADMIN_PASSWORD", "change-me"),
     logLevel: envStr("LOG_LEVEL", "info"),
     sentryDsn: envStr("SENTRY_DSN", ""),
-    features: FeatureFlags(
-      iotEnabled: envBool("IOT_ENABLED", false),
-      notificationHubEnabled: envBool("NOTIFICATION_HUB_ENABLED", false),
-      workflowEngineEnabled: envBool("WORKFLOW_ENGINE_ENABLED", false),
-      selfRegistrationEnabled: envBool("SELF_REGISTRATION_ENABLED", true),
-      metricsEnabled: envBool("METRICS_ENABLED", true)
-    ),
-    integrations: IntegrationConfig(
-      natsUrl: envStr("IOT_NATS_URL", "nats://localhost:4222"),
-      natsCredsPath: envStr("IOT_NATS_CREDS", ""),
-      notificationHubUrl: envStr("NOTIFICATION_HUB_URL", "http://localhost:3847"),
-      notificationHubApiKey: envStr("NOTIFICATION_HUB_API_KEY", ""),
-      workflowEngineUrl: envStr("WORKFLOW_ENGINE_URL", "https://workflows.kingsleyonoh.com"),
-      workflowEngineApiKey: envStr("WORKFLOW_ENGINE_API_KEY", ""),
-      workflowPlanApprovalId: envStr("WORKFLOW_PLAN_APPROVAL_ID", ""),
-      workflowPeakRiskId: envStr("WORKFLOW_PEAK_RISK_ID", "")
-    ),
-    planner: PlannerDefaults(
-      intervalMins: envInt("DEFAULT_INTERVAL_MINS", 15),
-      forecastMinHistoryDays: envInt("FORECAST_MIN_HISTORY_DAYS", 14),
-      forecastPreferredHistoryDays: envInt("FORECAST_PREFERRED_HISTORY_DAYS", 90),
-      planExpiryMinutes: envInt("PLAN_EXPIRY_MINUTES", 120),
-      defaultConfidenceBand: envStr("DEFAULT_CONFIDENCE_BAND", "p90"),
-      sourcePriority: SourcePriority
-    )
+    features: loadFeatureFlags(),
+    integrations: loadIntegrationConfig(),
+    planner: loadPlannerDefaults()
   )
 
 proc requireProductionSecrets*(cfg: AppConfig) =

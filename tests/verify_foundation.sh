@@ -63,7 +63,7 @@ grep -q "1440" tests/e2e/foundation.spec.ts || { echo "Playwright must cover 144
 
 progress_errors="$(awk '
 /^- \[[ x/]\]/ {
-  if ($0 !~ /^- \[[ x/]\] \[[A-Z]+\] / || $0 !~ /— PRD §/) {
+  if ($0 !~ /^- \[[ x/]\] \[[A-Z-]+\] / || $0 !~ /— PRD (§|N\/A)/) {
     print "malformed progress checkbox line " NR ": " $0
   }
 }
