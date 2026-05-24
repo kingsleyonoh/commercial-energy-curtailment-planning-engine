@@ -45,9 +45,9 @@ proc toJson*(report: ImportReport): JsonNode =
     "error_report": report.errorsJson, "records": report.records}
 
 proc sourcePriorityRank*(source: string; cfg: AppConfig): int =
-  for i, known in cfg.sourcePriority:
-    if known == source: return i
-  cfg.sourcePriority.len + 1
+  for i, known in cfg.planner.sourcePriority:
+    if $known == source: return i
+  cfg.planner.sourcePriority.len + 1
 
 proc statusFor(validCount, invalidCount: int): string =
   if validCount == 0 and invalidCount > 0: "failed"

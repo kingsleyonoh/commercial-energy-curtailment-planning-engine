@@ -3,7 +3,7 @@ import ../config
 import errors
 import ../auth/[api_keys, jwt, tenant_context]
 import ../db/db_pool
-import ../services/tenant_service
+import ../services/[tenant_service, planning_service]
 import ../imports/import_service
 
 # Tenant resolution is header-driven here because API-key lookup now needs the
@@ -108,9 +108,50 @@ proc handleImportForecasts*(pool: DbPool; cfg: AppConfig; headers: openArray[(st
   try: ok(importForecasts(pool, ctx.get, cfg, body).toJson, 201)
   except CatchableError as exc: fail(ecValidation, exc.msg)
 
+proc handleCreateForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(createForecast(pool, ctx.get, cfg, body), 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleGetForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; forecastId: string): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(getForecast(pool, ctx.get, forecastId))
+  except CatchableError: fail(ecNotFound, "forecast not found")
+
+proc handleCreatePlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(createPlan(pool, ctx.get, cfg, body), 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleListPlans*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""; status = ""): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  ok(listPlans(pool, ctx.get, siteId, status))
+
+proc handleGetPlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; planId: string): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(getPlan(pool, ctx.get, planId))
+  except CatchableError: fail(ecNotFound, "plan not found")
+
+proc routePath(path: string): string =
+  let queryStart = path.find('?')
+  if queryStart < 0: path else: path[0 ..< queryStart]
+
+proc queryValue(path, key: string): string =
+  let queryStart = path.find('?')
+  if queryStart < 0: return ""
+  for pair in path[queryStart + 1 .. ^1].split('&'):
+    let eq = pair.find('=')
+    if eq > 0 and pair[0 ..< eq] == key: return pair[eq + 1 .. ^1]
+  ""
+
 proc routeRequest*(pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: string; headers: openArray[(string, string)]): ApiResponse =
   try:
-    case httpMethod.toUpperAscii & " " & path
+    case httpMethod.toUpperAscii & " " & routePath(path)
     of "GET /tenants/me": handleTenantMe(pool, cfg, headers)
     of "POST /api/tenants/register": handleTenantRegister(pool, cfg, jsonBody(rawBody))
     of "POST /api/auth/login": handleAuthLogin(pool, cfg, jsonBody(rawBody))
@@ -122,7 +163,16 @@ proc routeRequest*(pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: stri
     of "POST /api/imports/tariffs": handleImportTariffs(pool, cfg, headers, jsonBody(rawBody))
     of "POST /api/imports/assets": handleImportAssets(pool, cfg, headers, jsonBody(rawBody))
     of "POST /api/imports/forecasts": handleImportForecasts(pool, cfg, headers, jsonBody(rawBody))
-    else: fail(ecNotFound, "route not found")
+    of "POST /api/forecasts": handleCreateForecast(pool, cfg, headers, jsonBody(rawBody))
+    of "POST /api/plans": handleCreatePlan(pool, cfg, headers, jsonBody(rawBody))
+    of "GET /api/plans": handleListPlans(pool, cfg, headers, queryValue(path, "site_id"), queryValue(path, "status"))
+    else:
+      if httpMethod.toUpperAscii == "GET" and path.startsWith("/api/forecasts/"):
+        handleGetForecast(pool, cfg, headers, routePath(path)[15 .. ^1])
+      elif httpMethod.toUpperAscii == "GET" and path.startsWith("/api/plans/"):
+        handleGetPlan(pool, cfg, headers, routePath(path)[11 .. ^1])
+      else:
+        fail(ecNotFound, "route not found")
   except JsonParsingError:
     fail(ecValidation, "malformed JSON request body")
 
@@ -130,4 +180,6 @@ proc registeredRouteInventory*(): seq[string] = @[
   "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
   "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
   "POST /api/imports/readings", "POST /api/imports/tariffs",
-  "POST /api/imports/assets", "POST /api/imports/forecasts"]
+  "POST /api/imports/assets", "POST /api/imports/forecasts",
+  "POST /api/forecasts", "GET /api/forecasts/:id",
+  "POST /api/plans", "GET /api/plans", "GET /api/plans/:id"]

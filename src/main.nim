@@ -9,7 +9,9 @@ const BoundApiRoutes = [
   "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
   "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
   "POST /api/imports/readings", "POST /api/imports/tariffs",
-  "POST /api/imports/assets", "POST /api/imports/forecasts"]
+  "POST /api/imports/assets", "POST /api/imports/forecasts",
+  "POST /api/forecasts", "GET /api/forecasts/:id",
+  "POST /api/plans", "GET /api/plans", "GET /api/plans/:id"]
 
 proc healthResponse*(): JsonNode = %*{"ok": true}
 
@@ -52,6 +54,16 @@ proc bindApiRoutes(router: var Router; pool: DbPool; cfg: AppConfig) =
     request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/assets", request.body, request.requestHeaders())))
   router.post("/api/imports/forecasts", proc(request: Request) =
     request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/forecasts", request.body, request.requestHeaders())))
+  router.post("/api/forecasts", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/forecasts", request.body, request.requestHeaders())))
+  router.get("/api/forecasts/@id", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "GET", "/api/forecasts/" & request.pathParams["id"], "", request.requestHeaders())))
+  router.post("/api/plans", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/plans", request.body, request.requestHeaders())))
+  router.get("/api/plans", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "GET", "/api/plans", "", request.requestHeaders())))
+  router.get("/api/plans/@id", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "GET", "/api/plans/" & request.pathParams["id"], "", request.requestHeaders())))
 
 proc runWeb*(cfg: AppConfig) =
   let pool = newDbPool(cfg)

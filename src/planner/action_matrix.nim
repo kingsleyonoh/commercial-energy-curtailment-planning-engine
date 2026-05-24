@@ -1,7 +1,13 @@
 import std/[strutils]
-import planner_core
 
 type
+  PlanActionType* = enum
+    patCurtail = "curtail"
+    patShiftLoad = "shift_load"
+    patChargeBattery = "charge_battery"
+    patDischargeBattery = "discharge_battery"
+    patDoNothing = "do_nothing"
+
   TariffActionDecision* = object
     allowed*: bool
     reason*: string

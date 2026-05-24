@@ -71,7 +71,7 @@ test('BUNDLE_DYNAMIC_IMPORT_AUDIT_PASS baseline keeps Phase 0 frontend bundle em
 
 const apiBaseUrl = process.env.E2E_BASE_URL ?? '';
 
-test.describe('Batch 007 and 008 API endpoint coverage', () => {
+test.describe('Batch 007, 008, and 009 API endpoint coverage', () => {
   test.skip(apiBaseUrl.length === 0, 'Set E2E_BASE_URL to a running Nim/Mummy server for real endpoint E2E.');
 
   test('self-registration, tenant profile, site, asset, and import endpoints work over HTTP', async ({ request }) => {
@@ -107,13 +107,32 @@ test.describe('Batch 007 and 008 API endpoint coverage', () => {
     expect(readingsBody.status).toBe('completed');
 
     for (const [path, payload] of [
-      ['/api/imports/tariffs', { site_id: siteBody.id, source_name: 'e2e-tariff.json', rows: [{ tariff_type: 'time_of_use', rules: {} }] }],
-      ['/api/imports/assets', { site_id: siteBody.id, source_name: 'e2e-assets.json', rows: [{ asset_type: 'solar', telemetry: { meter_kw: 1, forecast_kw: 1 } }] }],
+      ['/api/imports/tariffs', { site_id: siteBody.id, source_name: 'e2e-tariff.json', rows: [{ tariff_type: 'time_of_use', rules: { peak_rate: 2.5 } }] }],
+      ['/api/imports/assets', { site_id: siteBody.id, source_name: 'e2e-assets.json', rows: [{ asset_type: 'battery', capacity_kw: 50, capacity_kwh: 100, telemetry: { meter_kw: 1, battery_soc: 80, forecast_kw: 1, max_cycles: 2 }, constraints: { battery_soc: 80, min_soc: 20, max_cycles: 2, cycles_used: 0 } }] }],
       ['/api/imports/forecasts', { site_id: siteBody.id, source_name: 'e2e-forecast.json', rows: [{ p10: [], p50: [], p90: [] }] }]
     ] as const) {
       const response = await request.post(`${apiBaseUrl}${path}`, { headers: authHeaders, data: payload });
       expect(response.status()).toBe(201);
       expect((await response.json()).status).toBe('completed');
     }
+
+    const forecast = await request.post(`${apiBaseUrl}/api/forecasts`, { headers: authHeaders, data: {
+      site_id: siteBody.id, window_start: '2026-03-30T00:00:00Z', window_end: '2026-03-30T01:00:00Z'
+    }});
+    expect(forecast.status()).toBe(201);
+    const forecastBody = await forecast.json();
+    expect(forecastBody.status).toBe('ready');
+    expect((await request.get(`${apiBaseUrl}/api/forecasts/${forecastBody.id}`, { headers: authHeaders })).status()).toBe(200);
+
+    const plan = await request.post(`${apiBaseUrl}/api/plans`, { headers: authHeaders, data: {
+      site_id: siteBody.id, forecast_id: forecastBody.id, confidence_band: 'p90'
+    }});
+    expect(plan.status()).toBe(201);
+    const planBody = await plan.json();
+    expect(planBody.status).toBe('ready');
+    expect(planBody.rejected_actions).toBeDefined();
+    expect(planBody.savings_estimate.confidence_band).toBe('p90');
+    expect((await request.get(`${apiBaseUrl}/api/plans`, { headers: authHeaders })).status()).toBe(200);
+    expect((await request.get(`${apiBaseUrl}/api/plans/${planBody.id}`, { headers: authHeaders })).status()).toBe(200);
   });
 });
