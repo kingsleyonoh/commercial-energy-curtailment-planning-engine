@@ -1,0 +1,9 @@
+{
+  "asset_type": "battery",
+  "input": "meter_kw",
+  "required": true,
+  "matrix_symbol": "✓",
+  "telemetry": {
+    "meter_kw": 1.0
+  }
+}

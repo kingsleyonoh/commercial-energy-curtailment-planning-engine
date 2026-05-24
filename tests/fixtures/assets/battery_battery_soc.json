@@ -1,0 +1,9 @@
+{
+  "asset_type": "battery",
+  "input": "battery_soc",
+  "required": true,
+  "matrix_symbol": "✓",
+  "telemetry": {
+    "battery_soc": 1.0
+  }
+}

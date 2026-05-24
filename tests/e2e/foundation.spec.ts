@@ -71,10 +71,10 @@ test('BUNDLE_DYNAMIC_IMPORT_AUDIT_PASS baseline keeps Phase 0 frontend bundle em
 
 const apiBaseUrl = process.env.E2E_BASE_URL ?? '';
 
-test.describe('Batch 007 API endpoint coverage', () => {
+test.describe('Batch 007 and 008 API endpoint coverage', () => {
   test.skip(apiBaseUrl.length === 0, 'Set E2E_BASE_URL to a running Nim/Mummy server for real endpoint E2E.');
 
-  test('self-registration, tenant profile, site, and asset endpoints work over HTTP', async ({ request }) => {
+  test('self-registration, tenant profile, site, asset, and import endpoints work over HTTP', async ({ request }) => {
     const suffix = Date.now();
     const registration = await request.post(`${apiBaseUrl}/api/tenants/register`, {
       data: { name: `E2E Facilities ${suffix}`, legal_name: `E2E Facilities ${suffix} Ltd`, contact: { email: `ops-${suffix}@example.invalid` } }
@@ -96,5 +96,24 @@ test.describe('Batch 007 API endpoint coverage', () => {
     const asset = await request.post(`${apiBaseUrl}/api/assets`, { headers: authHeaders, data: { site_id: siteBody.id, asset_type: 'building_load', name: `Load ${suffix}`, constraints: {} } });
     expect(asset.status()).toBe(201);
     expect((await request.get(`${apiBaseUrl}/api/assets`, { headers: authHeaders })).status()).toBe(200);
+
+    const readings = await request.post(`${apiBaseUrl}/api/imports/readings`, { headers: authHeaders, data: {
+      site_id: siteBody.id, source_name: 'e2e-readings.csv', format: 'csv',
+      content: 'observed_at,kw,kwh,quality,source\n2026-03-29T00:00:00Z,100,25,actual,csv\n'
+    }});
+    expect(readings.status()).toBe(201);
+    await expect(readings).toBeOK();
+    const readingsBody = await readings.json();
+    expect(readingsBody.status).toBe('completed');
+
+    for (const [path, payload] of [
+      ['/api/imports/tariffs', { site_id: siteBody.id, source_name: 'e2e-tariff.json', rows: [{ tariff_type: 'time_of_use', rules: {} }] }],
+      ['/api/imports/assets', { site_id: siteBody.id, source_name: 'e2e-assets.json', rows: [{ asset_type: 'solar', telemetry: { meter_kw: 1, forecast_kw: 1 } }] }],
+      ['/api/imports/forecasts', { site_id: siteBody.id, source_name: 'e2e-forecast.json', rows: [{ p10: [], p50: [], p90: [] }] }]
+    ] as const) {
+      const response = await request.post(`${apiBaseUrl}${path}`, { headers: authHeaders, data: payload });
+      expect(response.status()).toBe(201);
+      expect((await response.json()).status).toBe('completed');
+    }
   });
 });

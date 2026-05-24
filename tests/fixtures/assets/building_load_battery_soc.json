@@ -1,0 +1,9 @@
+{
+  "asset_type": "building_load",
+  "input": "battery_soc",
+  "required": false,
+  "matrix_symbol": "✗",
+  "telemetry": {
+    "battery_soc": 1.0
+  }
+}

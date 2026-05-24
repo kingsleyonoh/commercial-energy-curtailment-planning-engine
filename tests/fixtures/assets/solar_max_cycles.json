@@ -1,0 +1,9 @@
+{
+  "asset_type": "solar",
+  "input": "max_cycles",
+  "required": false,
+  "matrix_symbol": "✗",
+  "telemetry": {
+    "max_cycles": 1.0
+  }
+}

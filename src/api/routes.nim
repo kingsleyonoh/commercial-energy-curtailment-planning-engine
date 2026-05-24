@@ -4,6 +4,7 @@ import errors
 import ../auth/[api_keys, jwt, tenant_context]
 import ../db/db_pool
 import ../services/tenant_service
+import ../imports/import_service
 
 # Tenant resolution is header-driven here because API-key lookup now needs the
 # DbPool-backed repository; this is the concrete route-bound equivalent of
@@ -83,17 +84,50 @@ proc handleListAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string,
   if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
   ok(assetsForTenant(pool, ctx.get, siteId))
 
+proc handleImportReadings*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(importReadings(pool, ctx.get, cfg, body).toJson, 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleImportTariffs*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(importTariffs(pool, ctx.get, cfg, body).toJson, 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleImportAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(importAssets(pool, ctx.get, cfg, body).toJson, 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
+proc handleImportForecasts*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  let ctx = requireResolvedTenant(pool, cfg, headers)
+  if ctx.isNone: return fail(ecUnauthorized, "valid API key or JWT required")
+  try: ok(importForecasts(pool, ctx.get, cfg, body).toJson, 201)
+  except CatchableError as exc: fail(ecValidation, exc.msg)
+
 proc routeRequest*(pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: string; headers: openArray[(string, string)]): ApiResponse =
-  case httpMethod.toUpperAscii & " " & path
-  of "GET /tenants/me": handleTenantMe(pool, cfg, headers)
-  of "POST /api/tenants/register": handleTenantRegister(pool, cfg, jsonBody(rawBody))
-  of "POST /api/auth/login": handleAuthLogin(pool, cfg, jsonBody(rawBody))
-  of "POST /api/sites": handleCreateSite(pool, cfg, headers, jsonBody(rawBody))
-  of "GET /api/sites": handleListSites(pool, cfg, headers)
-  of "POST /api/assets": handleCreateAsset(pool, cfg, headers, jsonBody(rawBody))
-  of "GET /api/assets": handleListAssets(pool, cfg, headers)
-  else: fail(ecNotFound, "route not found")
+  try:
+    case httpMethod.toUpperAscii & " " & path
+    of "GET /tenants/me": handleTenantMe(pool, cfg, headers)
+    of "POST /api/tenants/register": handleTenantRegister(pool, cfg, jsonBody(rawBody))
+    of "POST /api/auth/login": handleAuthLogin(pool, cfg, jsonBody(rawBody))
+    of "POST /api/sites": handleCreateSite(pool, cfg, headers, jsonBody(rawBody))
+    of "GET /api/sites": handleListSites(pool, cfg, headers)
+    of "POST /api/assets": handleCreateAsset(pool, cfg, headers, jsonBody(rawBody))
+    of "GET /api/assets": handleListAssets(pool, cfg, headers)
+    of "POST /api/imports/readings": handleImportReadings(pool, cfg, headers, jsonBody(rawBody))
+    of "POST /api/imports/tariffs": handleImportTariffs(pool, cfg, headers, jsonBody(rawBody))
+    of "POST /api/imports/assets": handleImportAssets(pool, cfg, headers, jsonBody(rawBody))
+    of "POST /api/imports/forecasts": handleImportForecasts(pool, cfg, headers, jsonBody(rawBody))
+    else: fail(ecNotFound, "route not found")
+  except JsonParsingError:
+    fail(ecValidation, "malformed JSON request body")
 
 proc registeredRouteInventory*(): seq[string] = @[
   "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
-  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets"]
+  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
+  "POST /api/imports/readings", "POST /api/imports/tariffs",
+  "POST /api/imports/assets", "POST /api/imports/forecasts"]

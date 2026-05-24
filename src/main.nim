@@ -7,7 +7,9 @@ import mummy, mummy/routers
 
 const BoundApiRoutes = [
   "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
-  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets"]
+  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
+  "POST /api/imports/readings", "POST /api/imports/tariffs",
+  "POST /api/imports/assets", "POST /api/imports/forecasts"]
 
 proc healthResponse*(): JsonNode = %*{"ok": true}
 
@@ -42,6 +44,14 @@ proc bindApiRoutes(router: var Router; pool: DbPool; cfg: AppConfig) =
     request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/assets", request.body, request.requestHeaders())))
   router.get("/api/assets", proc(request: Request) =
     request.toMummyResponse(routeRequest(pool, cfg, "GET", "/api/assets", "", request.requestHeaders())))
+  router.post("/api/imports/readings", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/readings", request.body, request.requestHeaders())))
+  router.post("/api/imports/tariffs", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/tariffs", request.body, request.requestHeaders())))
+  router.post("/api/imports/assets", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/assets", request.body, request.requestHeaders())))
+  router.post("/api/imports/forecasts", proc(request: Request) =
+    request.toMummyResponse(routeRequest(pool, cfg, "POST", "/api/imports/forecasts", request.body, request.requestHeaders())))
 
 proc runWeb*(cfg: AppConfig) =
   let pool = newDbPool(cfg)

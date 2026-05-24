@@ -1,0 +1,4 @@
+observed_at,kw,kwh,quality,source
+2026-03-29T00:00:00Z,100,25,actual,csv
+2026-03-29T00:15:00Z,0,0,missing,csv
+2026-03-29T00:30:00Z,102,25.5,actual,csv
