@@ -27,10 +27,20 @@ proc headerValue(headers: openArray[(string, string)]; key: string): string =
   for (name, value) in headers:
     if name.toLowerAscii == key.toLowerAscii: return value
   ""
+proc cookieValue(headers: openArray[(string, string)]; key: string): string =
+  for (name, value) in headers:
+    if name.toLowerAscii == "cookie":
+      for pair in value.split(';'):
+        let clean = pair.strip
+        if clean.startsWith(key & "="): return clean[(key.len + 1) .. ^1]
+  ""
 proc requireResolvedTenant(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): Option[TenantContext] =
   let auth = headerValue(headers, "authorization")
   if auth.startsWith("Bearer "):
     return verifyJwt(cfg, auth[7 .. ^1])
+  let cookieToken = cookieValue(headers, "tenant_jwt")
+  if cookieToken.len > 0:
+    return verifyJwt(cfg, cookieToken)
   let apiKey = headerValue(headers, "x-api-key")
   if apiKey.len > 0 and looksLikeApiKey(apiKey):
     return resolveApiKeyTenant(pool, cfg, apiKey)
@@ -62,7 +72,9 @@ proc handleAuthLogin*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, 
   if not limit.allowed: return rateLimitFailure(limit)
   if body.isNil or body{"email"}.getStr.len == 0 or body{"password"}.getStr.len == 0:
     return fail(ecValidation, "email and password are required")
-  try: ok(loginUser(pool, cfg, body{"email"}.getStr, body{"password"}.getStr))
+  try:
+    let session = loginUser(pool, cfg, body{"email"}.getStr, body{"password"}.getStr)
+    ApiResponse(status: 200, body: session, headers: @[("Set-Cookie", "tenant_jwt=" & session{"token"}.getStr & "; HttpOnly; SameSite=Lax; Path=/")])
   except CatchableError: fail(ecUnauthorized, "invalid email or password")
 proc handleCreateSite*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
