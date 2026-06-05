@@ -1,5 +1,6 @@
 import std/json
 import ../auth/tenant_context
+import ../config
 import ../db/db_pool
 import ../services/ui_read_models
 
@@ -18,6 +19,16 @@ type AdminUiContext* = object
 type PlanUiContext* = object
   plan*: JsonNode
 
+type ReplayUiContext* = object
+  replayRuns*: JsonNode
+
+type IntegrationUiContext* = object
+  integrations*: JsonNode
+
+type SettingsUiContext* = object
+  tenantProfile*: JsonNode
+  users*: JsonNode
+
 proc loadDashboardContext*(pool: DbPool; ctx: TenantContext): DashboardUiContext =
   let summary = loadDashboardSummaryForUi(pool, ctx)
   DashboardUiContext(latestForecast: summary{"latest_forecast"}, latestPlans: summary{"latest_plans"},
@@ -32,3 +43,13 @@ proc loadAdminContext*(pool: DbPool; ctx: TenantContext): AdminUiContext =
 
 proc loadPlanContext*(pool: DbPool; ctx: TenantContext; planId: string): PlanUiContext =
   PlanUiContext(plan: loadPlanDetailForUi(pool, ctx, planId))
+
+proc loadReplayContext*(pool: DbPool; ctx: TenantContext): ReplayUiContext =
+  ReplayUiContext(replayRuns: loadReplayRunsForUi(pool, ctx))
+
+proc loadIntegrationContext*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): IntegrationUiContext =
+  IntegrationUiContext(integrations: loadIntegrationSettingsForUi(pool, cfg, ctx))
+
+proc loadSettingsContext*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): SettingsUiContext =
+  let settings = loadTenantSettingsForUi(pool, cfg, ctx)
+  SettingsUiContext(tenantProfile: settings{"tenant"}, users: settings{"users"})

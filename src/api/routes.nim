@@ -50,6 +50,14 @@ proc jsonBody(rawBody: string): JsonNode =
 proc rejectOversizedBody*(cfg: AppConfig; rawBody: string): Option[ApiResponse] =
   if bodyExceedsLimit(cfg, rawBody): some(fail(ecPayloadTooLarge, "request body exceeds MAX_UPLOAD_BYTES"))
   else: none(ApiResponse)
+proc parseObjectConstraint(value: JsonNode): JsonNode =
+  if value.isNil or value.kind == JNull: return newJObject()
+  if value.kind == JObject: return value
+  if value.kind == JString and value.getStr.strip.len > 0:
+    let parsed = parseJson(value.getStr.strip); if parsed.kind == JObject: return parsed
+  raise newException(ValueError, "constraints must be a JSON object")
+proc constraintsForCreateAsset*(body: JsonNode): JsonNode =
+  if body.isNil or not body.hasKey("constraints"): newJObject() else: parseObjectConstraint(body{"constraints"})
 proc rateLimitFailure(decision: RateLimitDecision): ApiResponse =
   fail(ecRateLimited, "rate limit exceeded", @[("Retry-After", $decision.retryAfterSeconds)])
 proc handleTenantMe*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
@@ -107,7 +115,7 @@ proc handleCreateAsset*(pool: DbPool; cfg: AppConfig; headers: openArray[(string
     return fail(ecValidation, "site_id, asset_type, and name are required")
   try:
     ok(addAsset(pool, tenant, body{"site_id"}.getStr, body{"asset_type"}.getStr, body{"name"}.getStr,
-      body{"capacity_kw"}.getFloat, body{"capacity_kwh"}.getFloat, body{"constraints"}), 201)
+      body{"capacity_kw"}.getFloat, body{"capacity_kwh"}.getFloat, constraintsForCreateAsset(body)), 201)
   except CatchableError: fail(ecValidation, "asset validation failed")
 proc handleListAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""): ApiResponse =
   let ctx = requireResolvedTenant(pool, cfg, headers)
@@ -237,10 +245,4 @@ proc routeRequest*(pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: stri
         fail(ecNotFound, "route not found")
   except JsonParsingError:
     fail(ecValidation, "malformed JSON request body")
-proc registeredRouteInventory*(): seq[string] = @[
-  "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
-  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
-  "POST /api/imports/readings", "POST /api/imports/tariffs",
-  "POST /api/imports/assets", "POST /api/imports/forecasts",
-  "POST /api/forecasts", "GET /api/forecasts/:id",
-  "POST /api/plans", "GET /api/plans", "GET /api/plans/:id"]
+proc registeredRouteInventory*(): seq[string] = @["GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login", "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets", "POST /api/imports/readings", "POST /api/imports/tariffs", "POST /api/imports/assets", "POST /api/imports/forecasts", "POST /api/forecasts", "GET /api/forecasts/:id", "POST /api/plans", "GET /api/plans", "GET /api/plans/:id"]

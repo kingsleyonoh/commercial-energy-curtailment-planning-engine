@@ -8,7 +8,7 @@ test.describe('Batch 014 live UI routes', () => {
   test.skip(apiBaseUrl.length === 0, 'Set E2E_BASE_URL to a running Nim/Mummy server for real UI route E2E.');
 
   test('live UI routes enforce tenant JWT authentication', async ({ page }) => {
-    for (const path of ['/', '/imports', '/assets', '/tariffs']) {
+    for (const path of ['/', '/imports', '/assets', '/tariffs', '/replay', '/settings/integrations', '/settings']) {
       await page.goto(`${apiBaseUrl}${path}`);
       await expect(page.getByRole('heading', { name: 'Authentication required' })).toBeVisible();
     }
@@ -32,6 +32,15 @@ test.describe('Batch 014 live UI routes', () => {
 
       await page.goto(`${apiBaseUrl}/assets`);
       await expect(page.getByRole('heading', { name: /Assets|Permission denied/ })).toBeVisible();
+
+      await page.goto(`${apiBaseUrl}/replay`);
+      await expect(page.getByRole('heading', { name: 'Replay and backtest' })).toBeVisible();
+
+      await page.goto(`${apiBaseUrl}/settings/integrations`);
+      await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible();
+
+      await page.goto(`${apiBaseUrl}/settings`);
+      await expect(page.getByRole('heading', { name: 'Tenant identity and users' })).toBeVisible();
 
       await page.goto(`${apiBaseUrl}/plans/${planId}`);
       await expect(page.getByRole('heading', { name: 'Recommended actions' })).toBeVisible();

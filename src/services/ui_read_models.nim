@@ -1,8 +1,10 @@
 import std/[json, strutils]
 import db_connector/db_postgres
 import ../auth/tenant_context
+import ../config
 import ../db/[db_pool, json_helpers, repositories]
 import planning_service
+import tenant_service
 
 proc forecastRowJson(row: Row): JsonNode =
   %*{"id": row[0], "site_id": row[1], "forecast_at": row[2], "status": row[3],
@@ -36,19 +38,21 @@ proc assetsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
   for asset in listAssets(pool, ctx):
     result.add(%*{"id": asset.id, "site_id": asset.siteId, "asset_type": asset.assetType,
-      "name": asset.name, "status": asset.status, "constraints": asset.constraints})
+      "name": asset.name, "capacity_kw": asset.capacityKw, "capacity_kwh": asset.capacityKwh,
+      "status": asset.status, "constraints": asset.constraints})
 
 proc tariffsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
   let db = pool.openConnection()
   defer: db.close()
   for row in db.getAllRows(sql"""
-    SELECT id::text, site_id::text, name, tariff_type, status, currency,
+    SELECT id::text, site_id::text, name, tariff_type, status, currency, rules::text,
       to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
     FROM tariffs WHERE tenant_id = ?::uuid ORDER BY updated_at DESC LIMIT 25
   """, ctx.tenantId):
     result.add(%*{"id": row[0], "site_id": row[1], "name": row[2],
-      "tariff_type": row[3], "status": row[4], "currency": row[5], "updated_at": row[6]})
+      "tariff_type": row[3], "status": row[4], "currency": row[5],
+      "rules": parseJsonOrEmpty(row[6]), "updated_at": row[7]})
 
 proc peakRiskFromPlans(plans: JsonNode): string =
   if plans.kind == JArray and plans.len > 0:
@@ -57,6 +61,54 @@ proc peakRiskFromPlans(plans: JsonNode): string =
     if first{"risk_summary"}.kind == JObject and first{"risk_summary"}.len > 0: return "review plan risk"
     return first{"status"}.getStr
   "no current plan"
+
+proc replayRowsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT id::text, site_id::text, tariff_id::text, status, policy,
+      to_char(window_start AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      to_char(window_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      result_summary::text, COALESCE(failure_reason, '')
+    FROM replay_runs WHERE tenant_id = ?::uuid ORDER BY created_at DESC LIMIT 25
+  """, ctx.tenantId):
+    result.add(%*{"id": row[0], "site_id": row[1], "tariff_id": row[2],
+      "status": row[3], "policy": row[4], "window_start": row[5], "window_end": row[6],
+      "result_summary": parseJsonOrEmpty(row[7]), "failure_reason": row[8]})
+
+proc integrationRowsFromDb(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT integration, enabled::text, config::text, status,
+      COALESCE(to_char(last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')
+    FROM integration_settings WHERE tenant_id = ?::uuid ORDER BY integration
+  """, ctx.tenantId):
+    result.add(%*{"integration": row[0], "enabled": row[1] == "true",
+      "config": parseJsonOrEmpty(row[2]), "status": row[3], "last_checked_at": row[4]})
+
+proc hasIntegration(rows: JsonNode; name: string): bool =
+  for row in rows:
+    if row{"integration"}.getStr == name: return true
+  false
+
+proc addDefaultIntegration(rows: JsonNode; name: string; enabled: bool) =
+  if not rows.hasIntegration(name):
+    rows.add(%*{"integration": name, "enabled": enabled, "config": {},
+      "status": (if enabled: "degraded" else: "disabled"), "last_checked_at": ""})
+
+proc usersForSettings(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT id::text, email, name, role, is_active::text
+    FROM users WHERE tenant_id = ?::uuid ORDER BY role, email LIMIT 50
+  """, ctx.tenantId):
+    result.add(%*{"id": row[0], "email": row[1], "name": row[2],
+      "role": row[3], "is_active": row[4] == "true"})
 
 proc loadDashboardSummaryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
   let plans = listPlans(pool, ctx)
@@ -71,3 +123,15 @@ proc loadAdminInventoryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
 
 proc loadPlanDetailForUi*(pool: DbPool; ctx: TenantContext; planId: string): JsonNode =
   getPlan(pool, ctx, planId)
+
+proc loadReplayRunsForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
+  replayRowsForUi(pool, ctx)
+
+proc loadIntegrationSettingsForUi*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): JsonNode =
+  result = integrationRowsFromDb(pool, ctx)
+  result.addDefaultIntegration("iot_sensor_data_aggregator", cfg.features.iotEnabled)
+  result.addDefaultIntegration("notification_hub", cfg.features.notificationHubEnabled)
+  result.addDefaultIntegration("workflow_engine", cfg.features.workflowEngineEnabled)
+
+proc loadTenantSettingsForUi*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): JsonNode =
+  %*{"tenant": profileTenant(pool, cfg, ctx), "users": usersForSettings(pool, ctx)}
