@@ -61,6 +61,7 @@ type
     defaultAdminPassword*: string
     logLevel*: string
     sentryDsn*: string
+    duckdbCliPath*: string
     features*: FeatureFlags
     integrations*: IntegrationConfig
     planner*: PlannerDefaults
@@ -157,6 +158,7 @@ proc loadConfig*(): AppConfig =
     defaultAdminPassword: envStr("DEFAULT_ADMIN_PASSWORD", "change-me"),
     logLevel: envStr("LOG_LEVEL", "info"),
     sentryDsn: envStr("SENTRY_DSN", ""),
+    duckdbCliPath: envStr("DUCKDB_CLI_PATH", "duckdb"),
     features: loadFeatureFlags(),
     integrations: loadIntegrationConfig(),
     planner: loadPlannerDefaults()

@@ -9,13 +9,7 @@ import ui/routes as ui_routes
 import ui/page_context
 import services/ui_admin_commands
 import mummy, mummy/routers
-const BoundApiRoutes = [
-  "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login",
-  "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets",
-  "POST /api/imports/readings", "POST /api/imports/tariffs",
-  "POST /api/imports/assets", "POST /api/imports/forecasts",
-  "POST /api/forecasts", "GET /api/forecasts/:id",
-  "POST /api/plans", "GET /api/plans", "GET /api/plans/:id"]
+const BoundApiRoutes = ["GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login", "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets", "POST /api/imports/readings", "POST /api/imports/tariffs", "POST /api/imports/assets", "POST /api/imports/forecasts", "POST /api/forecasts", "GET /api/forecasts/:id", "POST /api/plans", "GET /api/plans", "GET /api/plans/:id", "POST /api/plans/:id/decision", "POST /api/replays", "GET /api/replays/:id", "GET /api/replays/:id/export.csv", "GET /api/replays/:id/export.json"]
 const BoundUiRoutes = ["GET /", "GET /imports", "GET /assets", "GET /tariffs", "GET /plans/:id",
   "GET /replay", "GET /settings/integrations", "GET /settings",
   "POST /ui/assets/:id/update", "POST /ui/assets/:id/activate", "POST /ui/assets/:id/retire",
@@ -30,10 +24,14 @@ proc readinessResponse*(cfg: AppConfig): JsonNode =
     "workflow_engine_enabled": cfg.features.workflowEngineEnabled
   }}
 proc responseHeaders(extra: openArray[(string, string)] = []): seq[(string, string)] =
-  result = @[("Content-Type", "application/json; charset=utf-8")]
+  var hasContentType = false
+  for (name, _) in extra:
+    if name.toLowerAscii == "content-type": hasContentType = true
+  if not hasContentType: result.add(("Content-Type", "application/json; charset=utf-8"))
   for header in extra: result.add(header)
 proc toMummyResponse(request: Request; response: ApiResponse) =
-  request.respond(response.status, responseHeaders(response.headers), $response.body)
+  let body = if response.rawBody.len > 0: response.rawBody else: $response.body
+  request.respond(response.status, responseHeaders(response.headers), body)
 proc requestHeaders(request: Request): seq[(string, string)] =
   for header in request.headers: result.add(header)
 proc respondRouted(request: Request; pool: DbPool; cfg: AppConfig; httpMethod, path, rawBody: string) {.gcsafe.} =
@@ -211,6 +209,11 @@ proc bindApiRoutes(router: var Router; pool: DbPool; cfg: AppConfig) =
     respondRouted(request, pool, cfg, "GET", "/api/plans", ""))
   router.get("/api/plans/@id", proc(request: Request) {.gcsafe.} =
     respondRouted(request, pool, cfg, "GET", "/api/plans/" & request.pathParams["id"], ""))
+  router.post("/api/plans/@id/decision", proc(request: Request) {.gcsafe.} = respondRouted(request, pool, cfg, "POST", "/api/plans/" & request.pathParams["id"] & "/decision", request.body))
+  router.post("/api/replays", proc(request: Request) {.gcsafe.} = respondRouted(request, pool, cfg, "POST", "/api/replays", request.body))
+  router.get("/api/replays/@id", proc(request: Request) {.gcsafe.} = respondRouted(request, pool, cfg, "GET", "/api/replays/" & request.pathParams["id"], ""))
+  router.get("/api/replays/@id/export.csv", proc(request: Request) {.gcsafe.} = respondRouted(request, pool, cfg, "GET", "/api/replays/" & request.pathParams["id"] & "/export.csv", ""))
+  router.get("/api/replays/@id/export.json", proc(request: Request) {.gcsafe.} = respondRouted(request, pool, cfg, "GET", "/api/replays/" & request.pathParams["id"] & "/export.json", ""))
 proc runWeb*(cfg: AppConfig) =
   let pool = newDbPool(cfg)
   pool.start()

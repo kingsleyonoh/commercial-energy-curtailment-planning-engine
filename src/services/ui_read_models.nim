@@ -4,6 +4,7 @@ import ../auth/tenant_context
 import ../config
 import ../db/[db_pool, json_helpers, repositories]
 import planning_service
+import feedback_service
 import tenant_service
 
 proc forecastRowJson(row: Row): JsonNode =
@@ -75,7 +76,8 @@ proc replayRowsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
   """, ctx.tenantId):
     result.add(%*{"id": row[0], "site_id": row[1], "tariff_id": row[2],
       "status": row[3], "policy": row[4], "window_start": row[5], "window_end": row[6],
-      "result_summary": parseJsonOrEmpty(row[7]), "failure_reason": row[8]})
+      "result_summary": parseJsonOrEmpty(row[7]), "failure_reason": row[8],
+      "same_historical_input_snapshot": parseJsonOrEmpty(row[7]){"same_historical_input_snapshot"}.getBool})
 
 proc integrationRowsFromDb(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
@@ -99,6 +101,21 @@ proc addDefaultIntegration(rows: JsonNode; name: string; enabled: bool) =
     rows.add(%*{"integration": name, "enabled": enabled, "config": {},
       "status": (if enabled: "degraded" else: "disabled"), "last_checked_at": ""})
 
+proc localAlertsFromDb(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT event_type, payload::text, status,
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    FROM outbox_events
+    WHERE tenant_id = ?::uuid AND destination = 'local'
+      AND event_type IN ('energy.plan_expired', 'energy.forecast_failed', 'energy.integration_failed')
+    ORDER BY created_at DESC LIMIT 10
+  """, ctx.tenantId):
+    result.add(%*{"event_type": row[0], "payload": parseJsonOrEmpty(row[1]),
+      "status": row[2], "created_at": row[3]})
+
 proc usersForSettings(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
   let db = pool.openConnection()
@@ -113,13 +130,19 @@ proc usersForSettings(pool: DbPool; ctx: TenantContext): JsonNode =
 proc loadDashboardSummaryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
   let plans = listPlans(pool, ctx)
   %*{"latest_forecast": latestForecastForUi(pool, ctx), "latest_plans": plans,
-    "current_peak_risk": peakRiskFromPlans(plans)}
+    "current_peak_risk": peakRiskFromPlans(plans), "local_alerts": localAlertsFromDb(pool, ctx)}
 
 proc loadImportReportsForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
   importReportsForUi(pool, ctx)
 
 proc loadAdminInventoryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
   %*{"assets": assetsForUi(pool, ctx), "tariffs": tariffsForUi(pool, ctx)}
+
+proc loadFeedbackForPlan*(pool: DbPool; ctx: TenantContext; planId: string): JsonNode =
+  feedbackForPlan(pool, ctx, planId)
+
+proc loadLocalAlertsForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
+  localAlertsFromDb(pool, ctx)
 
 proc loadPlanDetailForUi*(pool: DbPool; ctx: TenantContext; planId: string): JsonNode =
   getPlan(pool, ctx, planId)

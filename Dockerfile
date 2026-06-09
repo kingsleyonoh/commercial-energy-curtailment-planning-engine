@@ -7,10 +7,15 @@ COPY . .
 RUN nim c -d:release --out:/app/bin/commercial_energy_planner src/main.nim
 
 FROM alpine:3.20
+ARG DUCKDB_VERSION=v1.1.3
 WORKDIR /app
-RUN apk add --no-cache libpq openssl pcre
+RUN apk add --no-cache libpq openssl pcre ca-certificates wget unzip gcompat \
+  && wget -O /tmp/duckdb.zip https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/duckdb_cli-linux-amd64.zip \
+  && unzip /tmp/duckdb.zip -d /usr/local/bin \
+  && chmod +x /usr/local/bin/duckdb \
+  && rm /tmp/duckdb.zip
 COPY --from=build /app/bin/commercial_energy_planner /app/commercial_energy_planner
 COPY migrations ./migrations
-ENV APP_ENV=production APP_MODE=web PORT=8080
+ENV APP_ENV=production APP_MODE=web PORT=8080 DUCKDB_CLI_PATH=/usr/local/bin/duckdb
 EXPOSE 8080
 CMD ["/app/commercial_energy_planner"]

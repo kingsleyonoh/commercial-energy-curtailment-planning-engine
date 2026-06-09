@@ -24,6 +24,18 @@ type
     id*, tenantId*, siteId*, tariffId*, forecastId*, status*, confidenceBand*, failureReason*, expiresAt*: string
     inputSnapshot*, planActions*, rejectedActions*, savingsEstimate*, riskSummary*: JsonNode
 
+  OperatorFeedbackRecord* = object
+    id*, tenantId*, planId*, userId*, decision*, reasonCode*, note*, createdAt*: string
+    modifiedActions*, originalSnapshot*: JsonNode
+
+  ReplayRunRecord* = object
+    id*, tenantId*, siteId*, tariffId*, status*, policy*, windowStart*, windowEnd*, failureReason*: string
+    inputSnapshot*, resultSummary*: JsonNode
+
+  ReplayIntervalRecord* = object
+    observedAt*, quality*: string
+    kw*, kwh*: float
+
 proc forecastFromRow(row: Row): ForecastRecord =
   ForecastRecord(id: row[0], tenantId: row[1], siteId: row[2], forecastAt: row[3],
     windowStart: row[4], windowEnd: row[5], p10: parseJsonOrEmpty(row[6]),
@@ -36,6 +48,12 @@ proc planFromRow(row: Row): CurtailmentPlanRecord =
     planActions: parseJsonOrEmpty(row[8]), rejectedActions: parseJsonOrEmpty(row[9]),
     savingsEstimate: parseJsonOrEmpty(row[10]), riskSummary: parseJsonOrEmpty(row[11]),
     failureReason: row[12], expiresAt: row[13])
+
+proc feedbackFromRow(row: Row): OperatorFeedbackRecord =
+  OperatorFeedbackRecord(id: row[0], tenantId: row[1], planId: row[2], userId: row[3], decision: row[4], reasonCode: row[5], modifiedActions: parseJsonOrEmpty(row[6]), originalSnapshot: parseJsonOrEmpty(row[7]), note: row[8], createdAt: row[9])
+
+proc replayFromRow(row: Row): ReplayRunRecord =
+  ReplayRunRecord(id: row[0], tenantId: row[1], siteId: row[2], tariffId: row[3], status: row[4], windowStart: row[5], windowEnd: row[6], policy: row[7], inputSnapshot: parseJsonOrEmpty(row[8]), resultSummary: parseJsonOrEmpty(row[9]), failureReason: row[10])
 
 proc parseUtcText(value: string): DateTime =
   parse(value, "yyyy-MM-dd'T'HH:mm:ss'Z'", utc())
@@ -185,3 +203,30 @@ proc getCurtailmentPlanById*(pool: DbPool; ctx: TenantContext; planId: string): 
     FROM curtailment_plans WHERE tenant_id = ?::uuid AND id = ?::uuid
   """, ctx.tenantId, planId)
   if row.len == 0 or row[0].len == 0: none(CurtailmentPlanRecord) else: some(planFromRow(row))
+
+proc getPlanForDecision*(pool: DbPool; ctx: TenantContext; planId: string): Option[CurtailmentPlanRecord] = getCurtailmentPlanById(pool, ctx, planId)
+proc feedbackExistsForPlan*(pool: DbPool; ctx: TenantContext; planId: string): bool =
+  let db = pool.openConnection(); defer: db.close(); db.getValue(sql"SELECT EXISTS (SELECT 1 FROM operator_feedback WHERE tenant_id = ?::uuid AND plan_id = ?::uuid)::text", ctx.tenantId, planId) == "true"
+proc insertOperatorFeedback*(pool: DbPool; ctx: TenantContext; planId, userId, decision, reasonCode: string; modifiedActions, originalSnapshot: JsonNode; note: string): OperatorFeedbackRecord =
+  let db = pool.openConnection(); defer: db.close(); feedbackFromRow(db.getRow(sql"INSERT INTO operator_feedback (tenant_id, plan_id, user_id, decision, reason_code, modified_actions, original_snapshot, note) VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?, ?::jsonb, ?::jsonb, NULLIF(?, '')) RETURNING id::text, tenant_id::text, plan_id::text, user_id::text, decision, reason_code, modified_actions::text, original_snapshot::text, COALESCE(note, ''), to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')", ctx.tenantId, planId, userId, decision, reasonCode, $modifiedActions, $originalSnapshot, note))
+proc listFeedbackForPlan*(pool: DbPool; ctx: TenantContext; planId: string): seq[OperatorFeedbackRecord] =
+  let db = pool.openConnection(); defer: db.close()
+  for row in db.getAllRows(sql"SELECT id::text, tenant_id::text, plan_id::text, user_id::text, decision, reason_code, modified_actions::text, original_snapshot::text, COALESCE(note, ''), to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM operator_feedback WHERE tenant_id = ?::uuid AND plan_id = ?::uuid ORDER BY created_at", ctx.tenantId, planId): result.add(feedbackFromRow(row))
+proc transitionPlanAfterFeedback*(pool: DbPool; ctx: TenantContext; planId, decision: string) =
+  let db = pool.openConnection(); defer: db.close(); db.exec(sql"UPDATE curtailment_plans SET status = ?, updated_at = now() WHERE tenant_id = ?::uuid AND id = ?::uuid AND status = 'ready'", decision, ctx.tenantId, planId)
+proc expireReadyPlans*(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray(); let db = pool.openConnection(); defer: db.close()
+  for row in db.getAllRows(sql"WITH expired AS (UPDATE curtailment_plans SET status = 'expired', updated_at = now() WHERE tenant_id = ?::uuid AND status = 'ready' AND expires_at IS NOT NULL AND expires_at <= now() RETURNING tenant_id::text, id::text, site_id::text, COALESCE(expires_at::text, '')) INSERT INTO outbox_events (tenant_id, event_type, event_id, destination, payload, status) SELECT tenant_id::uuid, 'energy.plan_expired', 'plan-expired-' || id, 'local', jsonb_build_object('event_type','energy.plan_expired','plan_id',id,'site_id',site_id,'expires_at',expires_at), 'sent' FROM expired ON CONFLICT (tenant_id, destination, event_id) DO UPDATE SET payload = EXCLUDED.payload, status = 'sent', updated_at = now() RETURNING payload::text", ctx.tenantId): result.add(parseJsonOrEmpty(row[0]))
+proc createReplayRun*(pool: DbPool; ctx: TenantContext; siteId, tariffId, policy, windowStart, windowEnd: string; inputSnapshot: JsonNode): ReplayRunRecord =
+  let db = pool.openConnection(); defer: db.close(); replayFromRow(db.getRow(sql"INSERT INTO replay_runs (tenant_id, site_id, tariff_id, status, window_start, window_end, policy, input_snapshot) VALUES (?::uuid, ?::uuid, ?::uuid, 'queued', ?::timestamptz, ?::timestamptz, ?, ?::jsonb) RETURNING id::text, tenant_id::text, site_id::text, tariff_id::text, status, to_char(window_start AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), to_char(window_end AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), policy, input_snapshot::text, result_summary::text, COALESCE(failure_reason, '')", ctx.tenantId, siteId, tariffId, windowStart, windowEnd, policy, $inputSnapshot))
+proc getReplayRunById*(pool: DbPool; ctx: TenantContext; replayId: string): Option[ReplayRunRecord] =
+  let db = pool.openConnection(); defer: db.close(); let row = db.getRow(sql"SELECT id::text, tenant_id::text, site_id::text, tariff_id::text, status, to_char(window_start AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), to_char(window_end AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), policy, input_snapshot::text, result_summary::text, COALESCE(failure_reason, '') FROM replay_runs WHERE tenant_id = ?::uuid AND id = ?::uuid", ctx.tenantId, replayId); if row.len == 0 or row[0].len == 0: none(ReplayRunRecord) else: some(replayFromRow(row))
+proc markReplayRunRunning*(pool: DbPool; ctx: TenantContext; replayId: string) =
+  let db = pool.openConnection(); defer: db.close(); db.exec(sql"UPDATE replay_runs SET status = 'running', updated_at = now() WHERE tenant_id = ?::uuid AND id = ?::uuid AND status IN ('queued','running')", ctx.tenantId, replayId)
+proc loadReplayIntervals*(pool: DbPool; ctx: TenantContext; siteId, windowStart, windowEnd: string): seq[ReplayIntervalRecord] =
+  let db = pool.openConnection(); defer: db.close()
+  for row in db.getAllRows(sql"SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), kw::text, kwh::text, quality FROM interval_readings WHERE tenant_id = ?::uuid AND site_id = ?::uuid AND observed_at >= ?::timestamptz AND observed_at < ?::timestamptz ORDER BY observed_at", ctx.tenantId, siteId, windowStart, windowEnd): result.add(ReplayIntervalRecord(observedAt: row[0], kw: parseFloat(row[1]), kwh: parseFloat(row[2]), quality: row[3]))
+proc completeReplayRun*(pool: DbPool; ctx: TenantContext; replayId: string; resultSummary: JsonNode) =
+  let db = pool.openConnection(); defer: db.close(); db.exec(sql"UPDATE replay_runs SET status = 'completed', result_summary = ?::jsonb, failure_reason = NULL, updated_at = now() WHERE tenant_id = ?::uuid AND id = ?::uuid", $resultSummary, ctx.tenantId, replayId)
+proc failReplayRun*(pool: DbPool; ctx: TenantContext; replayId, failureReason: string) =
+  let db = pool.openConnection(); defer: db.close(); db.exec(sql"UPDATE replay_runs SET status = 'failed', failure_reason = ?, updated_at = now() WHERE tenant_id = ?::uuid AND id = ?::uuid", failureReason, ctx.tenantId, replayId)

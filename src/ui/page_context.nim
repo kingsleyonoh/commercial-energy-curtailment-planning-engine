@@ -7,6 +7,7 @@ import ../services/ui_read_models
 type DashboardUiContext* = object
   latestForecast*: JsonNode
   latestPlans*: JsonNode
+  localAlerts*: JsonNode
   currentPeakRisk*: string
 
 type ImportsUiContext* = object
@@ -18,6 +19,8 @@ type AdminUiContext* = object
 
 type PlanUiContext* = object
   plan*: JsonNode
+  feedback*: JsonNode
+  localAlerts*: JsonNode
 
 type ReplayUiContext* = object
   replayRuns*: JsonNode
@@ -32,7 +35,7 @@ type SettingsUiContext* = object
 proc loadDashboardContext*(pool: DbPool; ctx: TenantContext): DashboardUiContext =
   let summary = loadDashboardSummaryForUi(pool, ctx)
   DashboardUiContext(latestForecast: summary{"latest_forecast"}, latestPlans: summary{"latest_plans"},
-    currentPeakRisk: summary{"current_peak_risk"}.getStr)
+    localAlerts: summary{"local_alerts"}, currentPeakRisk: summary{"current_peak_risk"}.getStr)
 
 proc loadImportsContext*(pool: DbPool; ctx: TenantContext): ImportsUiContext =
   ImportsUiContext(importReports: loadImportReportsForUi(pool, ctx))
@@ -42,7 +45,8 @@ proc loadAdminContext*(pool: DbPool; ctx: TenantContext): AdminUiContext =
   AdminUiContext(assets: inventory{"assets"}, tariffs: inventory{"tariffs"})
 
 proc loadPlanContext*(pool: DbPool; ctx: TenantContext; planId: string): PlanUiContext =
-  PlanUiContext(plan: loadPlanDetailForUi(pool, ctx, planId))
+  PlanUiContext(plan: loadPlanDetailForUi(pool, ctx, planId),
+    feedback: loadFeedbackForPlan(pool, ctx, planId), localAlerts: loadLocalAlertsForUi(pool, ctx))
 
 proc loadReplayContext*(pool: DbPool; ctx: TenantContext): ReplayUiContext =
   ReplayUiContext(replayRuns: loadReplayRunsForUi(pool, ctx))

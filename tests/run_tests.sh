@@ -25,6 +25,8 @@ bash tests/verify_batch_014_validation_recovery.sh
 bash tests/verify_batch_014_bugfix_recovery.sh
 bash tests/verify_batch_015_ui_screens.sh
 bash tests/verify_batch_015_bugfix_ui_admin_validation.sh
+bash tests/verify_batch_016_feedback_replay.sh
+bash tests/verify_batch_016_business_drift_recovery.sh
 bash tests/verify_playwright_npx_resolution.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
