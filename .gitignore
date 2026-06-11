@@ -94,3 +94,6 @@ tools/klevar-pi-package/
 .yolo/command-cache.json
 .pi/browser/
 .pi/agents/
+
+# Klevar local operational tooling — managed by /refresh and never app source
+.yolo/incidents/

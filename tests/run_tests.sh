@@ -27,6 +27,8 @@ bash tests/verify_batch_015_ui_screens.sh
 bash tests/verify_batch_015_bugfix_ui_admin_validation.sh
 bash tests/verify_batch_016_feedback_replay.sh
 bash tests/verify_batch_016_business_drift_recovery.sh
+# Batch 017 verifies tests/e2e/batch017-journeys.spec.ts live journey coverage.
+bash tests/verify_batch_017_playwright_flows.sh
 bash tests/verify_playwright_npx_resolution.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then
