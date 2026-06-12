@@ -7,6 +7,30 @@ import planning_service
 import feedback_service
 import tenant_service
 
+
+proc sitesForUi(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT id::text, name, timezone, status
+    FROM sites WHERE tenant_id = ?::uuid ORDER BY name LIMIT 50
+  """, ctx.tenantId):
+    result.add(%*{"id": row[0], "name": row[1], "timezone": row[2], "status": row[3]})
+
+proc forecastsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
+  result = newJArray()
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    SELECT f.id::text, f.site_id::text, COALESCE(s.name, 'Site ' || left(f.site_id::text, 8)),
+      to_char(f.forecast_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), f.status
+    FROM forecasts f LEFT JOIN sites s ON s.id = f.site_id AND s.tenant_id = f.tenant_id
+    WHERE f.tenant_id = ?::uuid ORDER BY f.forecast_at DESC LIMIT 25
+  """, ctx.tenantId):
+    result.add(%*{"id": row[0], "site_id": row[1], "site_name": row[2],
+      "forecast_at": row[3], "status": row[4]})
+
 proc forecastRowJson(row: Row): JsonNode =
   %*{"id": row[0], "site_id": row[1], "forecast_at": row[2], "status": row[3],
     "p10": parseJsonOrEmpty(row[4]), "p50": parseJsonOrEmpty(row[5]), "p90": parseJsonOrEmpty(row[6])}
@@ -63,6 +87,14 @@ proc peakRiskFromPlans(plans: JsonNode): string =
     return first{"status"}.getStr
   "no current plan"
 
+
+proc replaySummaryText(summary: JsonNode; status: string): string =
+  if status == "completed" and summary.kind == JObject and summary.hasKey("selected_policy"):
+    let selected = summary{"selected_policy"}
+    return "completed: total_cost=" & $selected{"total_cost"}.getFloat & ", peak_kw=" & $selected{"peak_kw"}.getFloat & ", forecast_band=" & selected{"forecast_band"}.getStr
+  if status == "failed": return "failed"
+  "pending backtest completion"
+
 proc replayRowsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
   let db = pool.openConnection()
@@ -74,11 +106,12 @@ proc replayRowsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
       result_summary::text, COALESCE(failure_reason, '')
     FROM replay_runs WHERE tenant_id = ?::uuid ORDER BY created_at DESC LIMIT 25
   """, ctx.tenantId):
+    let summary = parseJsonOrEmpty(row[7])
     result.add(%*{"id": row[0], "site_id": row[1], "tariff_id": row[2],
       "status": row[3], "policy": row[4], "window_start": row[5], "window_end": row[6],
-      "result_summary": parseJsonOrEmpty(row[7]), "failure_reason": row[8],
-      "replay_totals_parity": parseJsonOrEmpty(row[7]){"replay_totals_parity"},
-      "same_historical_input_snapshot": parseJsonOrEmpty(row[7]){"same_historical_input_snapshot"}.getBool})
+      "result_summary": summary, "summaryText": replaySummaryText(summary, row[3]), "failure_reason": row[8],
+      "replay_totals_parity": summary{"replay_totals_parity"},
+      "same_historical_input_snapshot": summary{"same_historical_input_snapshot"}.getBool})
 
 proc integrationRowsFromDb(pool: DbPool; ctx: TenantContext): JsonNode =
   result = newJArray()
@@ -131,13 +164,14 @@ proc usersForSettings(pool: DbPool; ctx: TenantContext): JsonNode =
 proc loadDashboardSummaryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
   let plans = listPlans(pool, ctx)
   %*{"latest_forecast": latestForecastForUi(pool, ctx), "latest_plans": plans,
-    "current_peak_risk": peakRiskFromPlans(plans), "local_alerts": localAlertsFromDb(pool, ctx)}
+    "current_peak_risk": peakRiskFromPlans(plans), "local_alerts": localAlertsFromDb(pool, ctx),
+    "site_options": sitesForUi(pool, ctx), "forecast_options": forecastsForUi(pool, ctx)}
 
 proc loadImportReportsForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
-  importReportsForUi(pool, ctx)
+  %*{"import_reports": importReportsForUi(pool, ctx), "site_options": sitesForUi(pool, ctx)}
 
 proc loadAdminInventoryForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
-  %*{"assets": assetsForUi(pool, ctx), "tariffs": tariffsForUi(pool, ctx)}
+  %*{"assets": assetsForUi(pool, ctx), "tariffs": tariffsForUi(pool, ctx), "site_options": sitesForUi(pool, ctx)}
 
 proc loadFeedbackForPlan*(pool: DbPool; ctx: TenantContext; planId: string): JsonNode =
   feedbackForPlan(pool, ctx, planId)
@@ -149,7 +183,8 @@ proc loadPlanDetailForUi*(pool: DbPool; ctx: TenantContext; planId: string): Jso
   getPlan(pool, ctx, planId)
 
 proc loadReplayRunsForUi*(pool: DbPool; ctx: TenantContext): JsonNode =
-  replayRowsForUi(pool, ctx)
+  %*{"replay_runs": replayRowsForUi(pool, ctx), "site_options": sitesForUi(pool, ctx),
+    "tariff_options": tariffsForUi(pool, ctx)}
 
 proc loadIntegrationSettingsForUi*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): JsonNode =
   result = integrationRowsFromDb(pool, ctx)

@@ -39,17 +39,18 @@ proc persistImportedIntervalReading*(pool: DbPool; ctx: TenantContext; siteId, s
           quality = EXCLUDED.quality, payload = EXCLUDED.payload, updated_at = now()
   """, ctx.tenantId, siteId, source, observedAt, intervalMins, kw, kwh, quality, $payload)
 
-proc persistImportedTariff*(pool: DbPool; ctx: TenantContext; siteId, name, tariffType, currency: string; rules: JsonNode; status: string) =
+proc persistImportedTariff*(pool: DbPool; ctx: TenantContext; siteId, name, tariffType, currency: string; rules: JsonNode; status: string): string =
   let db = pool.openConnection()
   defer: db.close()
   let safeName = if name.strip.len > 0: name.strip else: tariffType & " import"
   let safeCurrency = if currency.strip.len > 0: currency.strip else: "GBP"
-  db.exec(sql"""
+  db.getValue(sql"""
     INSERT INTO tariffs (tenant_id, site_id, name, tariff_type, currency, rules, status)
     VALUES (?::uuid, ?::uuid, ?, ?, ?, ?::jsonb, ?)
     ON CONFLICT (tenant_id, site_id, name) DO UPDATE
       SET tariff_type = EXCLUDED.tariff_type, currency = EXCLUDED.currency, rules = EXCLUDED.rules,
           status = EXCLUDED.status, updated_at = now()
+    RETURNING id::text
   """, ctx.tenantId, siteId, safeName, tariffType, safeCurrency, $rules, status)
 
 proc persistImportedAsset*(pool: DbPool; ctx: TenantContext; siteId, assetType, name: string; capacityKw, capacityKwh: float; constraints: JsonNode) =

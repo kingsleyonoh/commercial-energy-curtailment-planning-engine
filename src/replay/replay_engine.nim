@@ -17,6 +17,14 @@ proc toPlannerAsset(record: PlanAssetRecord): PlannerAsset =
   PlannerAsset(id: record.id, assetType: record.assetType, capacityKw: record.capacityKw,
     capacityKwh: record.capacityKwh, constraints: record.constraints)
 
+proc replayFallbackForecastBandKw(assets: seq[PlannerAsset]): float =
+  for asset in assets:
+    for key in ["forecast_kw", "meter_kw"]:
+      if asset.constraints.kind == JObject and asset.constraints.hasKey(key):
+        let kw = asset.constraints{key}.getFloat
+        if kw > result: result = kw
+    if asset.capacityKw > result: result = asset.capacityKw
+
 proc replayConfidenceBand(snapshot: JsonNode): ConfidenceBand =
   let band = snapshot{"replay_window"}{"confidence_band"}.getStr
   case band
@@ -34,8 +42,9 @@ proc replayPlannerDecision(pool: DbPool; ctx: TenantContext; replay: ReplayRunRe
   if tariff.get.siteId != replay.siteId: raise newException(ValueError, "REPLAY_TARIFF_SITE_MISMATCH")
   var assets: seq[PlannerAsset] = @[]
   for asset in listAssetsForPlan(pool, ctx, replay.siteId): assets.add(asset.toPlannerAsset)
+  let forecastBandKw = max(scan.peakKw, replayFallbackForecastBandKw(assets))
   let input = PlannerInput(tenantId: ctx.tenantId, siteId: replay.siteId, tariffId: replay.tariffId,
-    confidenceBand: replayConfidenceBand(replay.inputSnapshot), forecastBandKw: scan.peakKw, inputSnapshot: replay.inputSnapshot)
+    confidenceBand: replayConfidenceBand(replay.inputSnapshot), forecastBandKw: forecastBandKw, inputSnapshot: replay.inputSnapshot)
   generateCurtailmentPlan(ctx, input, tariff.get.toPlannerTariff, assets, false)
 
 proc plannerReductionKw(decision: PlannerDecision): float =

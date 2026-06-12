@@ -24,16 +24,25 @@ test.describe('Batch 014 live UI routes', () => {
       await expect(page.getByRole('heading', { name: 'Latest forecast' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Run forecast from selected site' })).toBeEnabled();
       await expect(page.getByRole('button', { name: 'Run plan after selecting site/forecast' })).toBeEnabled();
+      await expect(page.locator('select[name="site_id"]').first()).toBeVisible();
+      await expect(page.locator('select[name="forecast_id"]').first()).toBeVisible();
+      await expect(page.locator('input[name="site_id"]')).toHaveCount(0);
 
       await page.goto(`${apiBaseUrl}/imports`);
       await expect(page.getByRole('heading', { name: 'Line-error inspection' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Upload and validate' }).first()).toBeEnabled();
+      await expect(page.locator('select[name="site_id"]').first()).toBeVisible();
+      await expect(page.locator('input[name="site_id"]')).toHaveCount(0);
 
       await page.goto(`${apiBaseUrl}/assets`);
       await expect(page.getByRole('heading', { name: 'Assets' })).toBeVisible();
 
       await page.goto(`${apiBaseUrl}/replay`);
       await expect(page.getByRole('heading', { name: 'Replay and backtest' })).toBeVisible();
+      await expect(page.locator('select[name="site_id"]').first()).toBeVisible();
+      await expect(page.locator('select[name="tariff_id"]').first()).toBeVisible();
+      await expect(page.locator('input[name="site_id"]')).toHaveCount(0);
+      await expect(page.locator('input[name="tariff_id"]')).toHaveCount(0);
 
       await page.goto(`${apiBaseUrl}/settings/integrations`);
       await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible();

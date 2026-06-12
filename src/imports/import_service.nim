@@ -198,9 +198,11 @@ proc importTariffs*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: Json
     else:
       row["status"] = %"active"
       inc result.validCount
-      result.records.add(row)
-      persistImportedTariff(pool, ctx, result.siteId, row{"name"}.getStr, tariffType,
+      let persistedTariffId = persistImportedTariff(pool, ctx, result.siteId, row{"name"}.getStr, tariffType,
         row{"currency"}.getStr, row{"rules"}, row{"status"}.getStr)
+      row["id"] = %persistedTariffId
+      row["tariff_id"] = %persistedTariffId
+      result.records.add(row)
   result.finish()
   persistImportReport(pool, ctx, result)
 

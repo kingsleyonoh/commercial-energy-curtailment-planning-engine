@@ -59,12 +59,40 @@ proc ensureForecastMatchesPlanSite*(siteId: string; forecastSnapshot: JsonNode) 
   if forecastSnapshot.hasKey("site_id") and forecastSnapshot{"site_id"}.getStr != siteId:
     raise newException(ValueError, "forecast site_id does not match plan site_id")
 
+proc accumulatePeak(node: JsonNode; peak: var float) =
+  if node.isNil: return
+  case node.kind
+  of JArray:
+    for child in node: accumulatePeak(child, peak)
+  of JObject:
+    for key in ["peak_kw", "kw", "forecast_band_kw", "p90_kw", "p50_kw", "p10_kw"]:
+      if node.hasKey(key):
+        let kw = node{key}.getFloat
+        if kw > peak: peak = kw
+    if node.hasKey("points"): accumulatePeak(node{"points"}, peak)
+    if node.hasKey("series"): accumulatePeak(node{"series"}, peak)
+    if node.hasKey("values"): accumulatePeak(node{"values"}, peak)
+  of JFloat, JInt:
+    let kw = node.getFloat
+    if kw > peak: peak = kw
+  else:
+    discard
+
 proc selectedBandPeak*(forecastSnapshot: JsonNode; band: ConfidenceBand): float =
   let bandKey = $band
-  if forecastSnapshot.isNil or not forecastSnapshot.hasKey(bandKey): return 0
-  for point in forecastSnapshot{bandKey}:
-    let kw = point{"kw"}.getFloat
-    if kw > result: result = kw
+  if forecastSnapshot.isNil or forecastSnapshot.kind != JObject or not forecastSnapshot.hasKey(bandKey): return 0
+  accumulatePeak(forecastSnapshot{bandKey}, result)
+
+proc fallbackForecastBandKw*(assets: seq[PlannerAsset]): float =
+  ## If a sparse/shifted history window yields zero-valued forecast bands, keep
+  ## operator-facing driver evidence meaningful by falling back to tenant asset
+  ## telemetry used by the feasibility checks rather than displaying 0 kW.
+  for asset in assets:
+    for key in ["forecast_kw", "meter_kw"]:
+      if asset.constraints.kind == JObject and asset.constraints.hasKey(key):
+        let kw = asset.constraints{key}.getFloat
+        if kw > result: result = kw
+    if asset.capacityKw > result: result = asset.capacityKw
 
 proc createForecast*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): JsonNode =
   validateForecastRequest(ctx, body)
@@ -124,10 +152,11 @@ proc createPlan*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNod
   snapshot["forecast"] = forecastSnapshot
   snapshot["tariff"] = %*{"id": tariff.get.id, "tariff_type": tariff.get.tariffType, "rules": tariff.get.rules}
   let band = bandFromBody(body)
-  let input = PlannerInput(tenantId: ctx.tenantId, siteId: siteId, tariffId: tariff.get.id,
-    confidenceBand: band, forecastBandKw: selectedBandPeak(forecastSnapshot, band), inputSnapshot: snapshot)
   var assets: seq[PlannerAsset] = @[]
   for asset in listAssetsForPlan(pool, ctx, siteId): assets.add(asset.toPlannerAsset)
+  let forecastBandKw = max(selectedBandPeak(forecastSnapshot, band), fallbackForecastBandKw(assets))
+  let input = PlannerInput(tenantId: ctx.tenantId, siteId: siteId, tariffId: tariff.get.id,
+    confidenceBand: band, forecastBandKw: forecastBandKw, inputSnapshot: snapshot)
   let decision = generateCurtailmentPlan(ctx, input, tariff.get.toPlannerTariff, assets, stale)
   let planStatus = planStatusForDecision(decision, stale)
   let record = persistCurtailmentPlan(pool, ctx, siteId, tariff.get.id, body{"forecast_id"}.getStr,

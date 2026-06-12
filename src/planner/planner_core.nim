@@ -89,6 +89,36 @@ proc actionAllowed(tariffType: string; action: PlanActionType): (bool, string) =
 proc tariffRate(tariff: PlannerTariff): float =
   if tariff.rules.hasKey("peak_rate"): tariff.rules{"peak_rate"}.getFloat else: 1.0
 
+proc snapshotField(input: PlannerInput; section, key: string): string =
+  if input.inputSnapshot.kind == JObject and input.inputSnapshot.hasKey(section) and
+      input.inputSnapshot{section}.kind == JObject and input.inputSnapshot{section}.hasKey(key):
+    input.inputSnapshot{section}{key}.getStr
+  else:
+    ""
+
+proc intervalHours(input: PlannerInput): float =
+  if input.inputSnapshot.kind == JObject and input.inputSnapshot.hasKey("forecast") and
+      input.inputSnapshot{"forecast"}.kind == JObject and input.inputSnapshot{"forecast"}.hasKey("interval_mins"):
+    let mins = input.inputSnapshot{"forecast"}{"interval_mins"}.getFloat
+    if mins > 0: return mins / 60.0
+  0.25
+
+proc actionPayload(actionType: string; asset: PlannerAsset; input: PlannerInput; kw, expectedSavings: float; reason: string; comfortRisk = "low"; cycleImpact = "none"): JsonNode =
+  result = %*{"action_type": actionType, "asset_id": asset.id,
+    "kw": kw, "kwh": kw * input.intervalHours,
+    "expected_savings": expectedSavings,
+    "comfort_risk": comfortRisk,
+    "battery_cycle_impact": cycleImpact,
+    "confidence_band": input.confidenceBand.bandName,
+    "forecast_band_kw": input.forecastBandKw,
+    "forecast_band_driver": {"band": input.confidenceBand.bandName, "kw": input.forecastBandKw},
+    "window_start": input.snapshotField("forecast", "window_start"),
+    "window_end": input.snapshotField("forecast", "window_end"),
+    "site_name": input.snapshotField("site", "name"),
+    "reason": reason}
+  if asset.constraints.kind == JObject and asset.constraints.hasKey("name"):
+    result["asset_name"] = %asset.constraints{"name"}.getStr
+
 proc addStaleAndTariffRejections(tariff: PlannerTariff; staleForecast: bool; rejected, binding: JsonNode): bool =
   if staleForecast:
     rejected.reject("all", "stale_forecast", "stale forecast cannot be used for a new plan without explicit override")
@@ -107,44 +137,40 @@ proc addBatteryAction(asset: PlannerAsset; input: PlannerInput; tariff: PlannerT
     let assetLimitKw = if asset.capacityKw > 0: asset.capacityKw else: 10
     let bandDemandKw = if input.forecastBandKw > 0: input.forecastBandKw else: assetLimitKw
     let kw = min(assetLimitKw, max(0.0, bandDemandKw))
-    selected.add(%*{"action_type": "discharge_battery", "asset_id": asset.id,
-      "kw": kw, "confidence_band": input.confidenceBand.bandName,
-      "forecast_band_kw": input.forecastBandKw,
-      "reason": "reduces selected forecast-band peak usage within SOC and cycle constraints"})
-    savings = savings + kw * tariff.tariffRate
+    let actionSavings = kw * tariff.tariffRate
+    selected.add(actionPayload("discharge_battery", asset, input, kw, actionSavings,
+      "reduces selected forecast-band peak usage within SOC and cycle constraints", "low", "one_cycle_or_less"))
+    savings = savings + actionSavings
 
 proc addChargeBatteryAction(asset: PlannerAsset; input: PlannerInput; tariff: PlannerTariff; staleForecast: bool; selected, rejected: JsonNode; savings: var float) =
   if actionAllowed(tariff.tariffType, patChargeBattery)[0] and asset.batteryChargeFeasible(rejected) and not staleForecast:
     let assetLimitKw = if asset.capacityKw > 0: asset.capacityKw else: 10
     let bandDemandKw = if input.forecastBandKw > 0: input.forecastBandKw else: assetLimitKw
     let kw = min(assetLimitKw, max(0.0, bandDemandKw * 0.25))
-    selected.add(%*{"action_type": "charge_battery", "asset_id": asset.id,
-      "kw": kw, "confidence_band": input.confidenceBand.bandName,
-      "forecast_band_kw": input.forecastBandKw,
-      "reason": "charges available battery capacity for later peak reduction within SOC limits"})
-    savings = savings + kw * tariff.tariffRate * 0.25
+    let actionSavings = kw * tariff.tariffRate * 0.25
+    selected.add(actionPayload("charge_battery", asset, input, kw, actionSavings,
+      "charges available battery capacity for later peak reduction within SOC limits"))
+    savings = savings + actionSavings
 
 proc addCurtailAction(asset: PlannerAsset; input: PlannerInput; tariff: PlannerTariff; curtailAllowed, staleForecast: bool; selected, rejected: JsonNode; savings: var float) =
   if curtailAllowed and asset.comfortFeasible(rejected, "curtail") and not staleForecast:
     let loadBasisKw = if input.forecastBandKw > 0: input.forecastBandKw elif asset.capacityKw > 0: asset.capacityKw else: 50
     let assetLimitKw = if asset.capacityKw > 0: asset.capacityKw * 0.10 else: loadBasisKw * 0.10
     let kw = min(assetLimitKw, max(0.0, loadBasisKw * 0.10))
-    selected.add(%*{"action_type": "curtail", "asset_id": asset.id,
-      "kw": kw, "confidence_band": input.confidenceBand.bandName,
-      "forecast_band_kw": input.forecastBandKw,
-      "reason": "curtailment is within comfort constraint for the selected forecast band"})
-    savings = savings + kw * tariff.tariffRate
+    let actionSavings = kw * tariff.tariffRate
+    selected.add(actionPayload("curtail", asset, input, kw, actionSavings,
+      "curtailment is within comfort constraint for the selected forecast band"))
+    savings = savings + actionSavings
 
 proc addShiftLoadAction(asset: PlannerAsset; input: PlannerInput; tariff: PlannerTariff; staleForecast: bool; selected, rejected: JsonNode; savings: var float) =
   if actionAllowed(tariff.tariffType, patShiftLoad)[0] and asset.comfortFeasible(rejected, "shift_load") and not staleForecast:
     let loadBasisKw = if input.forecastBandKw > 0: input.forecastBandKw elif asset.capacityKw > 0: asset.capacityKw else: 50
     let assetLimitKw = if asset.capacityKw > 0: asset.capacityKw * 0.05 else: loadBasisKw * 0.05
     let kw = min(assetLimitKw, max(0.0, loadBasisKw * 0.05))
-    selected.add(%*{"action_type": "shift_load", "asset_id": asset.id,
-      "kw": kw, "confidence_band": input.confidenceBand.bandName,
-      "forecast_band_kw": input.forecastBandKw,
-      "reason": "shifts flexible demand away from selected forecast-band peak"})
-    savings = savings + kw * tariff.tariffRate * 0.50
+    let actionSavings = kw * tariff.tariffRate * 0.50
+    selected.add(actionPayload("shift_load", asset, input, kw, actionSavings,
+      "shifts flexible demand away from selected forecast-band peak"))
+    savings = savings + actionSavings
 
 proc addBindingRejections(rejected, binding: JsonNode) =
   for item in rejected:

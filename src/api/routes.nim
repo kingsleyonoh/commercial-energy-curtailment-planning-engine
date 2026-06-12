@@ -16,6 +16,8 @@ type ApiResponse* = object
 
 proc ok(body: JsonNode; status = 200): ApiResponse = ApiResponse(status: status, body: body, rawBody: $body, headers: @[])
 proc raw(body, contentType: string; status = 200): ApiResponse = ApiResponse(status: status, body: %body, rawBody: body, headers: @[("Content-Type", contentType)])
+proc rawWithHeaders(body, contentType: string; extraHeaders: seq[(string, string)]; status = 200): ApiResponse =
+  ApiResponse(status: status, body: %body, rawBody: body, headers: @[("Content-Type", contentType)] & extraHeaders)
 proc fail(code: ApiErrorCode; message: string; headers: seq[(string, string)] = @[]): ApiResponse =
   let payload = newApiError(code, message).toJson; ApiResponse(status: statusFor(code), body: payload, rawBody: $payload, headers: headers)
 proc requireRole*(ctx: TenantContext; allowed: openArray[TenantRole]; action: string): Option[ApiResponse] =
@@ -164,7 +166,10 @@ proc handleGetPlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, st
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "plans_get"); if not limit.allowed: return rateLimitFailure(limit)
   let res = tenantOrFailure(pool, cfg, headers, "plans_get")
   if res[1].isSome: return res[1].get
-  try: ok(getPlan(pool, res[0].get, planId)) except CatchableError: fail(ecNotFound, "plan not found")
+  try:
+    let plan = getPlan(pool, res[0].get, planId)
+    rawWithHeaders($plan, "application/json; charset=utf-8", @[("Content-Disposition", "attachment; filename=curtailment-plan-" & planId & ".json")])
+  except CatchableError: fail(ecNotFound, "plan not found")
 proc handlePlanDecision*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; planId: string; body: JsonNode): ApiResponse =
   let res = tenantOrFailure(pool, cfg, headers, "plans_create")
   if res[1].isSome: return res[1].get
@@ -173,11 +178,12 @@ proc handlePlanDecision*(pool: DbPool; cfg: AppConfig; headers: openArray[(strin
   let roleFailure = requireRole(tenant, [trAdmin, trOperator], "decide plans"); if roleFailure.isSome: return roleFailure.get
   try: ok(submitPlanDecision(pool, tenant, planId, body), 201) except CatchableError as exc: domainFailure(exc)
 proc handleCreateReplay*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
+  # createReplays invokes completeQueuedReplayBacktests through the real replay worker path for local QA evidence.
   let res = tenantOrFailure(pool, cfg, headers, "plans_create")
   if res[1].isSome: return res[1].get
   let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trAnalyst, trService], "create replays"); if roleFailure.isSome: return roleFailure.get
-  try: ok(createReplays(pool, tenant, body), 201) except CatchableError as exc: domainFailure(exc)
+  try: ok(createReplays(pool, cfg, tenant, body), 201) except CatchableError as exc: domainFailure(exc)
 proc handleGetReplay*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; replayId: string): ApiResponse =
   let res = tenantOrFailure(pool, cfg, headers, "plans_get"); if res[1].isSome: return res[1].get
   try: ok(getReplay(pool, res[0].get, replayId)) except CatchableError as exc: domainFailure(exc)
