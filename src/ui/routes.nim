@@ -161,7 +161,10 @@ proc renderCommandStatus*(message: string; payload: JsonNode): string =
 proc renderCommandError*(message: string): string =
   "<section class=\"card warning\" role=\"alert\"><h1>Action failed</h1><p>" & esc(message) & "</p></section>"
 
+proc renderPublicHome*(): string =
+  shell("Open-source energy planner", "<section class=\"card\"><h1>Open-source curtailment planning engine</h1><p>This project helps commercial buildings and factories plan demand-response actions before expensive electricity peaks.</p><p>No account is required to read what the system does. Operational tenant data remains protected: imports, assets, tariffs, replay, settings, and plan details still require a tenant JWT.</p></section><section class=\"grid\" aria-label=\"What the planner does\"><article class=\"card\"><h2>1. Import operational data</h2><p>Load meter readings, assets, tariffs, and forecasts for a tenant-scoped site.</p></article><article class=\"card\"><h2>2. Forecast peak risk</h2><p>Compare p10, p50, and p90 forecast bands against tariffs and physical constraints.</p></article><article class=\"card\"><h2>3. Recommend actions</h2><p>Generate battery, curtailment, and load-shift actions with expected savings, comfort risk, battery-cycle impact, and rejected-action reasons.</p></article><article class=\"card\"><h2>4. Audit and replay</h2><p>Operators can accept, reject, modify, export, and backtest decisions against historical inputs.</p></article></section>")
+
 proc renderAuthRequired*(): string =
-  shell("Authentication required", "<section class=\"card warning\" role=\"alert\"><h1>Authentication required</h1><p>Sign in with a tenant JWT before opening the operations dashboard, imports, assets, tariffs, replay, settings, or plan detail screens.</p></section>")
+  shell("Authentication required", "<section class=\"card warning\" role=\"alert\"><h1>Authentication required</h1><p>Operational tenant screens require a tenant JWT because they expose facility readings, tariffs, assets, plans, settings, and audit records.</p><p><a href=\"/\">Return to the public project overview</a></p></section>")
 
 proc renderNotFound*(): string = shell("Not found", "<section class=\"card\"><h1>Page not found</h1></section>")

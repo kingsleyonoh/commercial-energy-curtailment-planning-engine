@@ -2,8 +2,12 @@ import { test, expect } from './playwright_test';
 import { apiBaseUrl, prepareDecisionPlan } from './live_helpers';
 
 test.describe('Batch 014 live UI routes', () => {
-  test('live UI routes enforce tenant JWT authentication', async ({ page }) => {
-    for (const path of ['/', '/imports', '/assets', '/tariffs', '/replay', '/settings/integrations', '/settings']) {
+  test('public home explains the open-source planner while operational routes require tenant JWT authentication', async ({ page }) => {
+    await page.goto(`${apiBaseUrl}/`);
+    await expect(page.getByRole('heading', { name: 'Open-source curtailment planning engine' })).toBeVisible();
+    await expect(page.getByText('No account is required to read what the system does.')).toBeVisible();
+
+    for (const path of ['/imports', '/assets', '/tariffs', '/replay', '/settings/integrations', '/settings']) {
       await page.goto(`${apiBaseUrl}${path}`);
       await expect(page.getByRole('heading', { name: 'Authentication required' })).toBeVisible();
     }

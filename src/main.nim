@@ -121,7 +121,12 @@ proc withUiContext(request: Request; cfg: AppConfig; handler: proc(ctx: TenantCo
     else: respondHtml(request, 200, handler(ctx.get, csrfToken(cfg, ctx.get)))
 proc bindUiPageRoutes(router: var Router; pool: DbPool; cfg: AppConfig) =
   router.get("/", proc(request: Request) {.gcsafe.} =
-    withUiContext(request, cfg, proc(ctx: TenantContext; token: string): string {.gcsafe.} = ui_routes.renderDashboard(ctx, loadDashboardContext(pool, ctx))))
+    {.cast(gcsafe).}:
+      let ctx = uiAuthContext(cfg, request.requestHeaders())
+      if ctx.isNone:
+        respondHtml(request, 200, ui_routes.renderPublicHome())
+      else:
+        respondHtml(request, 200, ui_routes.renderDashboard(ctx.get, loadDashboardContext(pool, ctx.get))))
   router.get("/imports", proc(request: Request) {.gcsafe.} =
     withUiContext(request, cfg, proc(ctx: TenantContext; token: string): string {.gcsafe.} = ui_routes.renderImports(ctx, loadImportsContext(pool, ctx), token)))
   router.get("/assets", proc(request: Request) {.gcsafe.} =
