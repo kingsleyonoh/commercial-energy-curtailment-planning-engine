@@ -10,7 +10,7 @@ fail() { echo "batch 014 bugfix recovery failed: $1" >&2; exit 1; }
 if grep -q 'data:text/html\|previewHtml\|setContent' tests/e2e/batch014-ui.spec.ts; then
   fail "Batch 014 UI E2E must not use synthetic HTML/data-url preview evidence"
 fi
-grep -q 'E2E_BASE_URL' tests/e2e/batch014-ui.spec.ts || fail "Batch 014 UI E2E must declare the live server base URL requirement"
+grep -q 'E2E_BASE_URL' tests/e2e/live_helpers.ts || fail "Batch 014 UI E2E must declare the live server base URL requirement"
 grep -q 'page.goto.*apiBaseUrl' tests/e2e/batch014-ui.spec.ts || fail "Batch 014 UI E2E must navigate live app routes"
 grep -q "getByRole('heading'.*Current peak risk" tests/e2e/batch014-ui.spec.ts || fail "live dashboard assertions must cover current peak risk"
 grep -q "getByRole('heading'.*Line-error inspection" tests/e2e/batch014-ui.spec.ts || fail "live imports assertions must cover line-error inspection"

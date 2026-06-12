@@ -21,7 +21,7 @@ proc profileTenant*(pool: DbPool; cfg: AppConfig; ctx: TenantContext): JsonNode 
 
 proc registerTenant*(pool: DbPool; cfg: AppConfig; name, legalName: string; contact: JsonNode): JsonNode =
   let (tenant, apiKey) = createTenantRegistration(pool, cfg, name, legalName, contact)
-  %*{"id": tenant.id, "name": tenant.name, "apiKey": apiKey}
+  %*{"id": tenant.id, "name": tenant.name, "apiKey": apiKey, "admin_user_id": tenant.contact{"admin_user_id"}.getStr}
 
 proc loginUser*(pool: DbPool; cfg: AppConfig; email, password: string): JsonNode =
   authenticateUser(pool, cfg, email, password)

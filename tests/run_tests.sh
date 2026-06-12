@@ -29,6 +29,10 @@ bash tests/verify_batch_016_feedback_replay.sh
 bash tests/verify_batch_016_business_drift_recovery.sh
 # Batch 017 verifies tests/e2e/batch017-journeys.spec.ts live journey coverage.
 bash tests/verify_batch_017_playwright_flows.sh
+# Batch 018 verifies Phase 2 import/replay close-out recovery evidence.
+bash tests/verify_batch_018_phase2_closeout_recovery.sh
+bash tests/verify_batch_018_live_e2e_stack.sh
+bash tests/verify_batch_018_bugfix_e2e_locator.sh
 bash tests/verify_playwright_npx_resolution.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then

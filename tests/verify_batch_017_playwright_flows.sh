@@ -13,8 +13,11 @@ grep -q "tests/verify_batch_017_playwright_flows.sh" tests/run_tests.sh || fail 
 if grep -Eq 'data:text/html|page\.setContent|previewHtml' "$spec"; then
   fail "batch 017 specs must exercise live HTTP/UI routes, not synthetic HTML previews"
 fi
-grep -q "E2E_BASE_URL" "$spec" || fail "live server base URL gating missing"
-grep -q "test.skip(apiBaseUrl.length === 0" "$spec" || fail "live E2E must honestly skip only when no running server URL is configured"
+grep -q "E2E_BASE_URL" tests/e2e/live_helpers.ts || fail "live server base URL configuration missing"
+grep -q "webServer" playwright.config.ts || fail "live E2E must start the local server when no external URL is configured"
+if grep -q "test.skip(apiBaseUrl.length === 0" "$spec"; then
+  fail "live E2E must run against the local stack instead of skipping when E2E_BASE_URL is absent"
+fi
 
 # PRD §5b user journey: registration -> import -> forecast -> plan.
 for token in \
@@ -27,7 +30,7 @@ for token in \
   "/api/imports/assets" \
   "/api/forecasts" \
   "/api/plans"; do
-  grep -q "$token" "$spec" || fail "missing live journey endpoint $token"
+  grep -q "$token" "$spec" tests/e2e/live_helpers.ts || fail "missing live journey endpoint $token"
 done
 
 grep -q "line-level import errors are visible" "$spec" || fail "import unhappy-path line-error flow missing"

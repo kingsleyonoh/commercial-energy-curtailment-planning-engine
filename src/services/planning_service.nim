@@ -88,10 +88,12 @@ proc getForecast*(pool: DbPool; ctx: TenantContext; forecastId: string): JsonNod
   forecastJson(record.get)
 
 proc bandFromBody(body: JsonNode): ConfidenceBand =
-  case body{"confidence_band"}.getStr
+  let token = body{"confidence_band"}.getStr
+  case token
+  of "", "p50": cbP50
   of "p10": cbP10
   of "p90": cbP90
-  else: cbP50
+  else: raise newException(ValueError, "confidence_band must be one of p10, p50, p90")
 
 proc toPlannerTariff(record: PlanTariffRecord): PlannerTariff =
   PlannerTariff(id: record.id, tariffType: record.tariffType, currency: record.currency, rules: record.rules)

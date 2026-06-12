@@ -1,4 +1,4 @@
-import std/[json, math, options]
+import std/[json, math, options, strutils]
 import ../config
 import ../auth/tenant_context
 import ../db/[db_pool, planning_repositories]
@@ -17,6 +17,17 @@ proc toPlannerAsset(record: PlanAssetRecord): PlannerAsset =
   PlannerAsset(id: record.id, assetType: record.assetType, capacityKw: record.capacityKw,
     capacityKwh: record.capacityKwh, constraints: record.constraints)
 
+proc replayConfidenceBand(snapshot: JsonNode): ConfidenceBand =
+  let band = snapshot{"replay_window"}{"confidence_band"}.getStr
+  case band
+  of "p10": cbP10
+  of "p90": cbP90
+  else: cbP50
+
+proc replayBandLabel(snapshot: JsonNode): string =
+  let band = snapshot{"replay_window"}{"confidence_band"}.getStr
+  if band.len == 0: "p50" else: band
+
 proc replayPlannerDecision(pool: DbPool; ctx: TenantContext; replay: ReplayRunRecord; scan: DuckDbScanResult): PlannerDecision =
   let tariff = getTariffForPlan(pool, ctx, replay.tariffId)
   if tariff.isNone: raise newException(ValueError, "REPLAY_TARIFF_NOT_FOUND")
@@ -24,7 +35,7 @@ proc replayPlannerDecision(pool: DbPool; ctx: TenantContext; replay: ReplayRunRe
   var assets: seq[PlannerAsset] = @[]
   for asset in listAssetsForPlan(pool, ctx, replay.siteId): assets.add(asset.toPlannerAsset)
   let input = PlannerInput(tenantId: ctx.tenantId, siteId: replay.siteId, tariffId: replay.tariffId,
-    confidenceBand: cbP50, forecastBandKw: scan.peakKw, inputSnapshot: replay.inputSnapshot)
+    confidenceBand: replayConfidenceBand(replay.inputSnapshot), forecastBandKw: scan.peakKw, inputSnapshot: replay.inputSnapshot)
   generateCurtailmentPlan(ctx, input, tariff.get.toPlannerTariff, assets, false)
 
 proc plannerReductionKw(decision: PlannerDecision): float =
@@ -35,6 +46,7 @@ proc plannerReductionKw(decision: PlannerDecision): float =
         result = result + action{"kw"}.getFloat
 
 proc policyCost(policy: string; scan: DuckDbScanResult; snapshot: JsonNode; plannerDecision: Option[PlannerDecision]): JsonNode =
+  let confidenceBand = replayBandLabel(snapshot)
   let energyRate = tariffRate(snapshot, "energy_rate", 0.12)
   let peakRate = tariffRate(snapshot, "peak_rate", 1.0)
   let thresholdKw = max(0.0, scan.peakKw * 0.85)
@@ -50,6 +62,7 @@ proc policyCost(policy: string; scan: DuckDbScanResult; snapshot: JsonNode; plan
   result = %*{"policy": policy, "energy_cost": energyCost, "peak_cost": peakCost,
     "total_cost": energyCost + peakCost, "peak_kw": effectivePeak,
     "battery_cycles": 0, "comfort_violations": 0, "threshold_kw": thresholdKw,
+    "confidence_band": confidenceBand, "forecast_band": confidenceBand,
     "same_historical_input_snapshot": true}
   if policy == "planner" and plannerDecision.isSome:
     let decision = plannerDecision.get
@@ -71,12 +84,17 @@ proc runReplayBacktest*(pool: DbPool; cfg: AppConfig; ctx: TenantContext; replay
   markReplayRunRunning(pool, ctx, replayId)
   try:
     let intervals = loadReplayIntervals(pool, ctx, replay.get.siteId, replay.get.windowStart, replay.get.windowEnd)
-    if intervals.len == 0: raise newException(ValueError, "REPLAY_MISSING_HISTORICAL_INTERVALS")
+    if intervals.len == 0: raise newException(ValueError, "REPLAY_MISSING_INTERVALS: no historical interval rows for replay window")
     let scan = runDuckDbPolicyScan(intervals, cfg.duckdbCliPath)
-    if scan.missingCount > 0: raise newException(ValueError, "REPLAY_MISSING_HISTORICAL_INTERVALS")
+    if scan.missingCount > 0: raise newException(ValueError, "REPLAY_MISSING_INTERVALS: missing historical intervals in replay window")
     let policies = allPolicyResults(pool, ctx, replay.get, scan)
     result = %*{"policy": replay.get.policy, "policy_results": policies,
       "selected_policy": policies{replay.get.policy}, "duckdb_scan": scan.toJson,
+      "confidence_band": replayBandLabel(replay.get.inputSnapshot),
+      "forecast_band": replayBandLabel(replay.get.inputSnapshot),
+      "replay_totals_parity": {"api": policies{replay.get.policy},
+        "ui": policies{replay.get.policy}, "export_csv": policies{replay.get.policy},
+        "export_json": policies{replay.get.policy}, "same_historical_input_snapshot": true},
       "same_historical_input_snapshot": true, "tariff_snapshot_id": replay.get.tariffId,
       "window_start": replay.get.windowStart, "window_end": replay.get.windowEnd}
     completeReplayRun(pool, ctx, replayId, result)

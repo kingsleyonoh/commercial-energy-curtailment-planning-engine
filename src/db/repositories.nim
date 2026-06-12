@@ -68,7 +68,16 @@ proc createTenantRegistration*(pool: DbPool; cfg: AppConfig; name, legalName: st
       display_name, address::text, registration::text, contact::text,
       COALESCE(wordmark, ''), timezone, currency
   """, name.strip, apiKey, cfg.apiKeyPepper, legal, legal, name.strip, $contact)
-  (tenantFromRow(row), apiKey)
+  var tenant = tenantFromRow(row)
+  let adminEmail = if contact.kind == JObject and contact.hasKey("email") and contact{"email"}.getStr.len > 0: contact{"email"}.getStr else: "admin+" & tenant.id & "@example.invalid"
+  let adminRow = db.getRow(sql"""
+    INSERT INTO users (tenant_id, email, name, role, password_hash)
+    VALUES (?::uuid, lower(?), ?, 'admin', crypt(?, gen_salt('bf')))
+    ON CONFLICT (tenant_id, email) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id::text
+  """, tenant.id, adminEmail, tenant.name & " Admin", cfg.defaultAdminPassword)
+  tenant.contact["admin_user_id"] = %adminRow[0]
+  (tenant, apiKey)
 
 proc lookupTenantByApiKey*(pool: DbPool; cfg: AppConfig; rawApiKey: string): Option[TenantContext] =
   let db = pool.openConnection()

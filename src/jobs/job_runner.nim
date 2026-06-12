@@ -1,4 +1,4 @@
-import std/[json, options, os, strformat]
+import std/[json, options, os]
 import ../config
 import ../auth/tenant_context
 import ../db/db_pool
@@ -13,7 +13,7 @@ proc jobTenantContext(job: JobRun): TenantContext =
 
 proc completeAfter(pool: DbPool; job: JobRun; action: proc() {.gcsafe.}) =
   action()
-  echo fmt"{{\"event\":\"job.completed\",\"job_id\":\"{job.id}\",\"job_type\":\"{job.jobType}\"}}"
+  echo $(%*{"event": "job.completed", "job_id": job.id, "job_type": job.jobType})
   markJobCompleted(pool, job)
 
 proc dispatchBuildForecastJob(pool: DbPool; cfg: AppConfig; job: JobRun) =
@@ -53,7 +53,7 @@ proc executeJob*(pool: DbPool; cfg: AppConfig; job: JobRun) =
     markJobRetrying(pool, job, "unsupported job_type: " & job.jobType)
 
 proc runWorkerLoop*(pool: DbPool; cfg: AppConfig; once = false) =
-  let workerId = getHostname() & ":" & $getCurrentProcessId()
+  let workerId = "worker:" & $getCurrentProcessId()
   while true:
     let claimed = claimNextJob(pool, workerId)
     if claimed.isSome:

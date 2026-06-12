@@ -77,6 +77,7 @@ proc replayRowsForUi(pool: DbPool; ctx: TenantContext): JsonNode =
     result.add(%*{"id": row[0], "site_id": row[1], "tariff_id": row[2],
       "status": row[3], "policy": row[4], "window_start": row[5], "window_end": row[6],
       "result_summary": parseJsonOrEmpty(row[7]), "failure_reason": row[8],
+      "replay_totals_parity": parseJsonOrEmpty(row[7]){"replay_totals_parity"},
       "same_historical_input_snapshot": parseJsonOrEmpty(row[7]){"same_historical_input_snapshot"}.getBool})
 
 proc integrationRowsFromDb(pool: DbPool; ctx: TenantContext): JsonNode =

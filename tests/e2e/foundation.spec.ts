@@ -69,11 +69,9 @@ test('BUNDLE_DYNAMIC_IMPORT_AUDIT_PASS baseline keeps Phase 0 frontend bundle em
   expect(runtimeDeps).toEqual([]);
 });
 
-const apiBaseUrl = process.env.E2E_BASE_URL ?? '';
+const apiBaseUrl = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8080';
 
 test.describe('Batch 007, 008, and 009 API endpoint coverage', () => {
-  test.skip(apiBaseUrl.length === 0, 'Set E2E_BASE_URL to a running Nim/Mummy server for real endpoint E2E.');
-
   test('self-registration, tenant profile, site, asset, and import endpoints work over HTTP', async ({ request }) => {
     const suffix = Date.now();
     const registration = await request.post(`${apiBaseUrl}/api/tenants/register`, {

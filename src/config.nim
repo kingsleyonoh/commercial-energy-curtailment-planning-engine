@@ -36,6 +36,7 @@ type
     appEnv*: string
     appBaseUrl*: string
     appMode*: AppMode
+    workerOnce*: bool
     port*: int
     jwtSecret*: string
     apiKeyPepper*: string
@@ -133,6 +134,7 @@ proc loadConfig*(): AppConfig =
     appEnv: envStr("APP_ENV", "development"),
     appBaseUrl: envStr("APP_BASE_URL", "http://localhost:8080"),
     appMode: parseAppMode(envStr("APP_MODE", "web")),
+    workerOnce: envBool("WORKER_ONCE", false),
     port: envInt("PORT", 8080),
     jwtSecret: envStr("JWT_SECRET", "change-me"),
     apiKeyPepper: envStr("API_KEY_PEPPER", "change-me"),

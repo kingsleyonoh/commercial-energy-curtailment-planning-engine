@@ -58,7 +58,7 @@ proc tenantOrFailure(pool: DbPool; cfg: AppConfig; headers: openArray[(string, s
   let limit = enforceAuthenticatedRateLimit(cfg, ctx.get, limitKey)
   if not limit.allowed: return (ctx, some(rateLimitFailure(limit)))
   (ctx, none(ApiResponse))
-proc domainFailure(exc: CatchableError): ApiResponse =
+proc domainFailure(exc: ref CatchableError): ApiResponse =
   if exc.msg.contains("DUPLICATE_PLAN_DECISION"): fail(ecConflict, exc.msg)
   elif exc.msg.contains("PLAN_EXPIRED") or exc.msg.contains("PLAN_NOT_READY"): fail(ecConflict, exc.msg)
   elif exc.msg.contains("JWT_REQUIRED"): fail(ecUnauthorized, "JWT_REQUIRED: plan decisions require a user JWT")
@@ -84,70 +84,98 @@ proc handleAuthLogin*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, 
   except CatchableError: fail(ecUnauthorized, "invalid email or password")
 proc handleCreateSite*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "sites_create"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "sites_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "sites_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trService], "create sites"); if roleFailure.isSome: return roleFailure.get
   if body.isNil or body{"name"}.getStr.len == 0 or body{"timezone"}.getStr.len == 0: return fail(ecValidation, "name and timezone are required")
   try: ok(addSite(pool, tenant, body{"name"}.getStr, body{"timezone"}.getStr, body{"location"}), 201) except CatchableError: fail(ecValidation, "site validation failed")
 proc handleListSites*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "sites_list"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "sites_list"); if res[1].isSome: return res[1].get; ok(sitesForTenant(pool, res[0].get))
+  let res = tenantOrFailure(pool, cfg, headers, "sites_list")
+  if res[1].isSome: return res[1].get
+  ok(sitesForTenant(pool, res[0].get))
 proc handleCreateAsset*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "assets_create"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "assets_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "assets_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trService], "create assets"); if roleFailure.isSome: return roleFailure.get
   if body.isNil or body{"site_id"}.getStr.len == 0 or body{"asset_type"}.getStr.len == 0 or body{"name"}.getStr.len == 0: return fail(ecValidation, "site_id, asset_type, and name are required")
   try: ok(addAsset(pool, tenant, body{"site_id"}.getStr, body{"asset_type"}.getStr, body{"name"}.getStr, body{"capacity_kw"}.getFloat, body{"capacity_kwh"}.getFloat, constraintsForCreateAsset(body)), 201) except CatchableError: fail(ecValidation, "asset validation failed")
 proc handleListAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "assets_list"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "assets_list"); if res[1].isSome: return res[1].get; ok(assetsForTenant(pool, res[0].get, siteId))
+  let res = tenantOrFailure(pool, cfg, headers, "assets_list")
+  if res[1].isSome: return res[1].get
+  ok(assetsForTenant(pool, res[0].get, siteId))
 proc handleImportReadings*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "imports_readings"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "imports_readings"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "imports_readings")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "import readings"); if roleFailure.isSome: return roleFailure.get
   try: ok(importReadings(pool, tenant, cfg, body).toJson, 201) except CatchableError: fail(ecValidation, "readings import failed")
 proc handleImportTariffs*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "imports_tariffs"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "imports_tariffs"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "imports_tariffs")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trService], "import tariffs"); if roleFailure.isSome: return roleFailure.get
   try: ok(importTariffs(pool, tenant, cfg, body).toJson, 201) except CatchableError: fail(ecValidation, "tariff import failed")
 proc handleImportAssets*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "imports_assets"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "imports_assets"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "imports_assets")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trService], "import assets"); if roleFailure.isSome: return roleFailure.get
   try: ok(importAssets(pool, tenant, cfg, body).toJson, 201) except CatchableError: fail(ecValidation, "asset import failed")
 proc handleImportForecasts*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "imports_forecasts"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "imports_forecasts"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "imports_forecasts")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "import forecasts"); if roleFailure.isSome: return roleFailure.get
   try: ok(importForecasts(pool, tenant, cfg, body).toJson, 201) except CatchableError: fail(ecValidation, "forecast import failed")
 proc handleCreateForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "forecasts_create"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "forecasts_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "forecasts_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "create forecasts"); if roleFailure.isSome: return roleFailure.get
   try: ok(createForecast(pool, tenant, cfg, body), 201) except CatchableError: fail(ecValidation, "forecast request failed")
 proc handleGetForecast*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; forecastId: string): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "forecasts_get"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "forecasts_get"); if res[1].isSome: return res[1].get
+  let res = tenantOrFailure(pool, cfg, headers, "forecasts_get")
+  if res[1].isSome: return res[1].get
   try: ok(getForecast(pool, res[0].get, forecastId)) except CatchableError: fail(ecNotFound, "forecast not found")
 proc handleCreatePlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "plans_create"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "plans_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "plans_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trOperator, trService], "create plans"); if roleFailure.isSome: return roleFailure.get
-  try: ok(createPlan(pool, tenant, cfg, body), 201) except CatchableError: fail(ecValidation, "plan request failed")
+  try: ok(createPlan(pool, tenant, cfg, body), 201) except CatchableError as exc: domainFailure(exc)
 proc handleListPlans*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; siteId = ""; status = ""): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "plans_list"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "plans_list"); if res[1].isSome: return res[1].get; ok(listPlans(pool, res[0].get, siteId, status))
+  let res = tenantOrFailure(pool, cfg, headers, "plans_list")
+  if res[1].isSome: return res[1].get
+  ok(listPlans(pool, res[0].get, siteId, status))
 proc handleGetPlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; planId: string): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "plans_get"); if not limit.allowed: return rateLimitFailure(limit)
-  let res = tenantOrFailure(pool, cfg, headers, "plans_get"); if res[1].isSome: return res[1].get
+  let res = tenantOrFailure(pool, cfg, headers, "plans_get")
+  if res[1].isSome: return res[1].get
   try: ok(getPlan(pool, res[0].get, planId)) except CatchableError: fail(ecNotFound, "plan not found")
 proc handlePlanDecision*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; planId: string; body: JsonNode): ApiResponse =
-  let res = tenantOrFailure(pool, cfg, headers, "plans_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "plans_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   if tenant.source != "jwt": return fail(ecUnauthorized, "JWT_REQUIRED: plan decisions require a user JWT")
   let roleFailure = requireRole(tenant, [trAdmin, trOperator], "decide plans"); if roleFailure.isSome: return roleFailure.get
   try: ok(submitPlanDecision(pool, tenant, planId, body), 201) except CatchableError as exc: domainFailure(exc)
 proc handleCreateReplay*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
-  let res = tenantOrFailure(pool, cfg, headers, "plans_create"); if res[1].isSome: return res[1].get; let tenant = res[0].get
+  let res = tenantOrFailure(pool, cfg, headers, "plans_create")
+  if res[1].isSome: return res[1].get
+  let tenant = res[0].get
   let roleFailure = requireRole(tenant, [trAdmin, trAnalyst, trService], "create replays"); if roleFailure.isSome: return roleFailure.get
   try: ok(createReplays(pool, tenant, body), 201) except CatchableError as exc: domainFailure(exc)
 proc handleGetReplay*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; replayId: string): ApiResponse =

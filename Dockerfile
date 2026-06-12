@@ -1,19 +1,23 @@
-FROM nimlang/nim:2.2.0-alpine AS build
+FROM nimlang/nim:2.2.0 AS build
 WORKDIR /app
-RUN apk add --no-cache git openssl-dev pcre-dev postgresql-dev
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git libssl-dev libpcre2-dev libpq-dev ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 COPY commercial_energy_planner.nimble ./
 RUN nimble install -d -y
 COPY . .
-RUN nim c -d:release --out:/app/bin/commercial_energy_planner src/main.nim
+RUN nim c --out:/app/bin/commercial_energy_planner src/main.nim
 
-FROM alpine:3.20
+FROM debian:bookworm-slim
 ARG DUCKDB_VERSION=v1.1.3
 WORKDIR /app
-RUN apk add --no-cache libpq openssl pcre ca-certificates wget unzip gcompat \
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libpq5 openssl libpcre2-8-0 ca-certificates wget unzip libstdc++6 \
   && wget -O /tmp/duckdb.zip https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/duckdb_cli-linux-amd64.zip \
   && unzip /tmp/duckdb.zip -d /usr/local/bin \
   && chmod +x /usr/local/bin/duckdb \
-  && rm /tmp/duckdb.zip
+  && rm /tmp/duckdb.zip \
+  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/bin/commercial_energy_planner /app/commercial_energy_planner
 COPY migrations ./migrations
 ENV APP_ENV=production APP_MODE=web PORT=8080 DUCKDB_CLI_PATH=/usr/local/bin/duckdb

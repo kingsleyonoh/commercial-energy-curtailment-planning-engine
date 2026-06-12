@@ -12,7 +12,7 @@ grep -q "payloadSnapshot" src/jobs/job_repository.nim || fail "job repository mu
 grep -q "markJobRetrying" src/jobs/job_repository.nim || fail "job repository must persist retrying transitions"
 grep -q "markJobCompleted" src/jobs/job_repository.nim || fail "job repository must persist completed transitions"
 grep -q "runWorkerLoop" src/jobs/job_runner.nim || fail "worker loop must be callable from APP_MODE=worker"
-grep -q "runWorkerLoop(pool, cfg)" src/main.nim || fail "APP_MODE=worker must wire into job runner"
+grep -Eq "runWorkerLoop\(pool, cfg(, cfg\.workerOnce)?\)" src/main.nim || fail "APP_MODE=worker must wire into job runner"
 
 grep -q "uiAuthContext" src/main.nim || fail "UI routes must require JWT tenant authentication"
 grep -q "renderAuthRequired" src/ui/routes.nim || fail "authenticated UI 401 state missing"

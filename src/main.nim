@@ -232,7 +232,7 @@ proc runWorker*(cfg: AppConfig) =
   let pool = newDbPool(cfg)
   pool.start()
   echo fmt"Commercial Energy Planner worker starting with DB pool size {cfg.dbPoolSize}"
-  runWorkerLoop(pool, cfg)
+  runWorkerLoop(pool, cfg, cfg.workerOnce)
 when isMainModule:
   let cfg = loadConfig()
   requireProductionSecrets(cfg)

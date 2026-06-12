@@ -140,8 +140,8 @@ proc finalizeReadingRows(pool: DbPool; ctx: TenantContext; cfg: AppConfig; repor
     acceptedRows.add(gapRow)
   acceptedRows.sort(proc (a, b: JsonNode): int = cmp(a.normalizedObservedAt, b.normalizedObservedAt))
   for row in acceptedRows:
-    report.records.add(row)
-    persistReading(pool, ctx, report.siteId, row)
+    row["source_name"] = %report.sourceName; row["import_type"] = %"readings"
+    report.records.add(row); persistReading(pool, ctx, report.siteId, row)
 
 proc importReadings*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikReadings)
