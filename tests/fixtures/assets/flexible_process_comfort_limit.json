@@ -1,0 +1,9 @@
+{
+  "asset_type": "flexible_process",
+  "input": "comfort_limit",
+  "required": true,
+  "matrix_symbol": "✓",
+  "telemetry": {
+    "comfort_limit": 1.0
+  }
+}

@@ -1,0 +1,21 @@
+# Commercial Energy Curtailment Planning Engine
+
+Repository: https://github.com/kingsleyonoh/commercial-energy-curtailment-planning-engine
+
+A multi-tenant planning engine for commercial facilities that recommends when to curtail, shift, store, or run electrical load before expensive peak windows happen. Users import interval-meter history, tariff rules, controllable assets, and optional forecast/sensor data; the engine generates physically feasible, explainable plans with savings estimates, risk bands, rejected-action reasons, and replay evidence.
+
+## Architecture
+
+Nim 2.x service using Mummy HTTP, server-rendered templates, HTMX/Tailwind UI, PostgreSQL 16 + TimescaleDB, DuckDB replay analytics, and Postgres-backed jobs with advisory locks.
+
+Install: `nimble install -d`  
+Develop: `nimble dev`  
+Test: `nimble test`
+
+## API Surface
+
+Key endpoints include tenant registration/login, tenant profile, sites/assets, imports, forecasts, plans, plan decisions, replays, integration health, and health/readiness probes. See `openapi.yaml`.
+
+## Integrations
+
+Optional IoT NATS subscription (`sensors.>`), Notification Hub `POST /api/events`, and Workflow Engine manual trigger API. Core product must work when all optional integrations are disabled.

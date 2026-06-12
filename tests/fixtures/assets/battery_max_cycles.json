@@ -1,0 +1,9 @@
+{
+  "asset_type": "battery",
+  "input": "max_cycles",
+  "required": true,
+  "matrix_symbol": "✓",
+  "telemetry": {
+    "max_cycles": 1.0
+  }
+}

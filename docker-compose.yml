@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: energy-planner-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-energy_planner}
+      POSTGRES_USER: ${POSTGRES_USER:-energy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-placeholder}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nats:
+    image: nats:2-alpine
+    container_name: energy-planner-nats
+    profiles: ["optional"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    command: ["-js", "-m", "8222"]
+
+  app:
+    build: .
+    container_name: energy-planner-app
+    profiles: ["app"]
+    env_file:
+      - .env.example
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgres://placeholder:placeholder@postgres:5432/energy_planner}
+      JWT_SECRET: ${JWT_SECRET:-change-me}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-change-me}
+      SELF_REGISTRATION_ENABLED: ${SELF_REGISTRATION_ENABLED:-true}
+      RATE_LIMIT_TENANT_REGISTER_PER_MINUTE: ${RATE_LIMIT_TENANT_REGISTER_PER_MINUTE:-100}
+      RATE_LIMIT_AUTH_LOGIN_PER_MINUTE: ${RATE_LIMIT_AUTH_LOGIN_PER_MINUTE:-100}
+      RATE_LIMIT_IMPORT_PER_MINUTE: ${RATE_LIMIT_IMPORT_PER_MINUTE:-200}
+      RATE_LIMIT_PLAN_WRITE_PER_MINUTE: ${RATE_LIMIT_PLAN_WRITE_PER_MINUTE:-200}
+      RATE_LIMIT_PLAN_READ_PER_MINUTE: ${RATE_LIMIT_PLAN_READ_PER_MINUTE:-200}
+      IOT_NATS_URL: nats://nats:4222
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

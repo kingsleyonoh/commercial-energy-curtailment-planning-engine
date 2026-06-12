@@ -1,0 +1,12 @@
+{
+  "fixture": "golden_12_month",
+  "same_historical_input_snapshot": true,
+  "interval_count": 12,
+  "total_kwh": 1024104,
+  "peak_kw": 140,
+  "policies": {
+    "planner": { "peak_kw": 123.2, "battery_cycles": 1, "comfort_violations": 0 },
+    "no_action": { "peak_kw": 140, "battery_cycles": 0, "comfort_violations": 0 },
+    "threshold": { "peak_kw": 119, "battery_cycles": 0, "comfort_violations": 0 }
+  }
+}

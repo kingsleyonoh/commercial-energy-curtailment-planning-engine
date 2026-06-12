@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "audit_modes": ["deterministic-local", "static-source", "live-db-optional"],
+  "honesty_note": "Performance fixtures are deterministic local evidence unless DATABASE_URL and a running app are supplied; blocked live claims must remain explicit.",
+  "targets": {
+    "import_35000_rows": {
+      "row_count": 35000,
+      "threshold_ms": 60000,
+      "fixture_strategy": "generate deterministic interval CSV in a temp file with valid rows and a small invalid-row companion payload"
+    },
+    "plan_24_hour": {
+      "window_hours": 24,
+      "interval_minutes": 15,
+      "threshold_p95_ms": 15000,
+      "fixture_strategy": "simulate 96 intervals and audit planner output contract tokens for confidence band, constraints, savings, risks, selected and rejected actions"
+    },
+    "replay_12_month": {
+      "fixture_path": "tests/fixtures/replay/golden_12_month.csv",
+      "expected_path": "tests/fixtures/replay/golden_12_month_expected.json",
+      "threshold_p95_ms": 180000,
+      "fixture_strategy": "parse golden fixture and expected policies planner/no_action/threshold without replacing the real DuckDB replay evidence"
+    },
+    "outbox_dispatch": {
+      "threshold_ms": 500,
+      "fixture_strategy": "audit enabled dispatch implementation and mark blocked until Notification Hub/outbox dispatch job is implemented"
+    }
+  }
+}

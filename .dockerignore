@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+nimcache
+node_modules
+coverage
+dist
+build
+playwright-report
+test-results
+.yolo/worktrees
+.yolo/pi-sessions
+.yolo/subagent-runs
+tools/klevar-yolo-runtime/node_modules
+tools/klevar-yolo-runtime/dist

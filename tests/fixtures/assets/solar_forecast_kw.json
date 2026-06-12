@@ -1,0 +1,9 @@
+{
+  "asset_type": "solar",
+  "input": "forecast_kw",
+  "required": true,
+  "matrix_symbol": "✓",
+  "telemetry": {
+    "forecast_kw": 1.0
+  }
+}
