@@ -138,7 +138,7 @@ proc integrationRows(model: IntegrationUiContext; admin: bool; csrfToken: string
 
 proc renderIntegrations*(ctx: TenantContext; model: IntegrationUiContext; csrfToken = ""): string =
   let admin = isAdmin(ctx)
-  shell("Integrations", "<section class=\"card warning\"><h1>Integrations</h1><p>Disabled integrations never block core planning; CSV/JSON imports, local forecasts, and planner state remain the source of truth.</p><p>Health probes record disabled, degraded, failed, or healthy status for optional IoT, Notification Hub, and Workflow Engine connections.</p></section><section class=\"card\"><h2>Integration health</h2><table><caption>Optional ecosystem integrations</caption><thead><tr><th>Integration</th><th>Status</th><th>Last checked</th><th>Actions</th></tr></thead><tbody>" & integrationRows(model, admin, csrfToken) & "</tbody></table></section>")
+  shell("Integrations", "<section class=\"card warning\"><h1>Integrations</h1><p>Disabled integrations never block core planning; CSV/JSON imports, local forecasts, and planner state remain the source of truth.</p><p>Health probes record disabled, degraded, failed, or healthy status for optional IoT, Notification Hub, and Workflow Engine connections; degradation banners keep operators aware without blocking core planning.</p></section><section class=\"card\"><h2>Integration health</h2><table><caption>Optional ecosystem integrations</caption><thead><tr><th>Integration</th><th>Status</th><th>Last checked</th><th>Actions</th></tr></thead><tbody>" & integrationRows(model, admin, csrfToken) & "</tbody></table></section>")
 
 proc userRows(users: JsonNode): string =
   if users.kind != JArray or users.len == 0: return "<tr><td colspan=\"4\">No users visible</td></tr>"

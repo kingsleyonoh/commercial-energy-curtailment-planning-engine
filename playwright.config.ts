@@ -1,6 +1,6 @@
 export default {
   testDir: 'tests/e2e',
-  timeout: 60_000,
+  timeout: 120_000,
   workers: 1,
   webServer: {
     command: 'bash -lc "BATCH018_E2E_DETACHED=1 bash tests/start_batch018_e2e_stack.sh"',

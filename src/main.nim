@@ -5,11 +5,12 @@ import auth/[api_keys, jwt, tenant_context]
 import api/errors
 import api/routes
 import jobs/job_runner
+import observability/[health, logging, metrics]
 import ui/routes as ui_routes
 import ui/page_context
 import services/ui_admin_commands
 import mummy, mummy/routers
-const BoundApiRoutes = ["GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login", "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets", "POST /api/imports/readings", "POST /api/imports/tariffs", "POST /api/imports/assets", "POST /api/imports/forecasts", "POST /api/forecasts", "GET /api/forecasts/:id", "POST /api/plans", "GET /api/plans", "GET /api/plans/:id", "POST /api/plans/:id/decision", "POST /api/replays", "GET /api/replays/:id", "GET /api/replays/:id/export.csv", "GET /api/replays/:id/export.json"]
+const BoundApiRoutes = ["GET /health", "GET /health/db", "GET /health/ready", "GET /metrics", "GET /tenants/me", "POST /api/tenants/register", "POST /api/auth/login", "POST /api/sites", "GET /api/sites", "POST /api/assets", "GET /api/assets", "POST /api/imports/readings", "POST /api/imports/tariffs", "POST /api/imports/assets", "POST /api/imports/forecasts", "POST /api/forecasts", "GET /api/forecasts/:id", "POST /api/plans", "GET /api/plans", "GET /api/plans/:id", "POST /api/plans/:id/decision", "POST /api/replays", "GET /api/replays/:id", "GET /api/replays/:id/export.csv", "GET /api/replays/:id/export.json"]
 const BoundUiRoutes = ["GET /", "GET /imports", "GET /assets", "GET /tariffs", "GET /plans/:id",
   "GET /replay", "GET /settings/integrations", "GET /settings",
   "POST /ui/assets/:id/update", "POST /ui/assets/:id/activate", "POST /ui/assets/:id/retire",
@@ -17,12 +18,6 @@ const BoundUiRoutes = ["GET /", "GET /imports", "GET /assets", "GET /tariffs", "
   "POST /ui/integrations/:name/update", "POST /ui/settings/identity",
   "POST /ui/settings/users/invite"]
 proc healthResponse*(): JsonNode = %*{"ok": true}
-proc readinessResponse*(cfg: AppConfig): JsonNode =
-  %*{"ok": true, "mode": $cfg.appMode, "integrations": {
-    "iot_enabled": cfg.features.iotEnabled,
-    "notification_hub_enabled": cfg.features.notificationHubEnabled,
-    "workflow_engine_enabled": cfg.features.workflowEngineEnabled
-  }}
 proc responseHeaders(extra: openArray[(string, string)] = []): seq[(string, string)] =
   var hasContentType = false
   for (name, _) in extra:
@@ -219,19 +214,23 @@ proc runWeb*(cfg: AppConfig) =
   pool.start()
   var router: Router
   router.get("/health", proc(request: Request) {.gcsafe.} = respondJson(request, 200, healthResponse()))
-  router.get("/ready", proc(request: Request) {.gcsafe.} = respondJson(request, 200, readinessResponse(cfg)))
+  router.get("/health/db", proc(request: Request) {.gcsafe.} = respondJson(request, 200, dbHealthStatus(pool)))
+  router.get("/health/ready", proc(request: Request) {.gcsafe.} = respondJson(request, 200, readinessStatus(pool, cfg)))
+  router.get("/ready", proc(request: Request) {.gcsafe.} = respondJson(request, 200, readinessStatus(pool, cfg)))
+  router.get("/metrics", proc(request: Request) {.gcsafe.} =
+    request.respond(200, @[("Content-Type", "text/plain; version=0.0.4; charset=utf-8")], renderPrometheusMetrics(pool)))
   bindUiRoutes(router, pool, cfg)
   bindApiRoutes(router, pool, cfg)
-  echo fmt"Commercial Energy Planner listening on port {cfg.port}"
-  echo fmt"Registered API routes: {registeredRouteInventory().len}"
-  echo fmt"Registered UI routes: {BoundUiRoutes.len}"
+  logInfo("web.start", "Commercial Energy Planner listening", %*{"port": cfg.port})
+  logInfo("routes.api", "Registered API routes", %*{"count": registeredRouteInventory().len})
+  logInfo("routes.ui", "Registered UI routes", %*{"count": BoundUiRoutes.len})
   doAssert BoundApiRoutes.len == registeredRouteInventory().len
   let server = newServer(router.toHandler)
   server.serve(Port(cfg.port), "0.0.0.0")
 proc runWorker*(cfg: AppConfig) =
   let pool = newDbPool(cfg)
   pool.start()
-  echo fmt"Commercial Energy Planner worker starting with DB pool size {cfg.dbPoolSize}"
+  logInfo("worker.start", "Commercial Energy Planner worker starting", %*{"db_pool_size": cfg.dbPoolSize})
   runWorkerLoop(pool, cfg, cfg.workerOnce)
 when isMainModule:
   let cfg = loadConfig()

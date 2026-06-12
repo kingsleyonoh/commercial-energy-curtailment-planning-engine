@@ -2,6 +2,7 @@ services:
   web:
     image: ghcr.io/kingsleyonoh/commercial-energy-curtailment-planning-engine:latest
     restart: unless-stopped
+    command: ["/app/commercial_energy_planner"]
     env_file: .env
     environment:
       APP_MODE: web
@@ -14,6 +15,7 @@ services:
   worker:
     image: ghcr.io/kingsleyonoh/commercial-energy-curtailment-planning-engine:latest
     restart: unless-stopped
+    command: ["/app/commercial_energy_planner"]
     env_file: .env
     environment:
       APP_MODE: worker

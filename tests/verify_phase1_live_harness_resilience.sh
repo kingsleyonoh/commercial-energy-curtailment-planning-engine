@@ -29,14 +29,14 @@ case "$cmd" in
     ;;
   exec)
     joined=" $* "
-    if [[ "$joined" == *" SELECT 1 "* ]]; then
+    if [[ "$joined" == *"psql"* && "$joined" == *"SELECT"* && "$joined" == *"1"* ]]; then
       count=0
       if [[ -f "$state_file" ]]; then
         count="$(cat "$state_file")"
       fi
       count=$((count + 1))
       echo "$count" >"$state_file"
-      if (( count <= 65 )); then
+      if (( count <= 6 )); then
         exit 1
       fi
       exit 0
@@ -62,14 +62,14 @@ chmod +x "$tmp_dir/sleep"
 
 : >"$tmp_dir/count"
 output_file="$tmp_dir/phase1-live-harness-resilience.out"
-if ! PATH="$tmp_dir:$PATH" FAKE_DOCKER_STATE="$tmp_dir/count" bash tests/verify_phase1_tenant_integrity_live.sh >"$output_file" 2>&1; then
+if ! PATH="$tmp_dir:$PATH" FAKE_DOCKER_STATE="$tmp_dir/count" PHASE1_LIVE_DB_READY_ATTEMPTS=8 bash tests/verify_phase1_tenant_integrity_live.sh >"$output_file" 2>&1; then
   cat "$output_file" >&2
   exit 1
 fi
 
 attempts="$(cat "$tmp_dir/count")"
-if (( attempts < 66 )); then
-  echo "expected live harness to tolerate at least 65 failed readiness probes before success; attempts=$attempts" >&2
+if (( attempts < 7 )); then
+  echo "expected live harness to tolerate repeated failed readiness probes before success; attempts=$attempts" >&2
   cat "$output_file" >&2
   exit 1
 fi

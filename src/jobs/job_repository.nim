@@ -81,3 +81,62 @@ proc cancelJobRun*(pool: DbPool; ctx: TenantContext; jobId: string) =
     UPDATE job_runs SET status = 'cancelled', locked_by = NULL, locked_at = NULL, updated_at = now()
     WHERE tenant_id = ?::uuid AND id = ?::uuid AND status IN ('queued', 'retrying', 'running')
   """, ctx.tenantId, jobId)
+
+proc enqueuePeakRiskEvents*(pool: DbPool; ctx: TenantContext; payload: JsonNode): int =
+  ## Scans ready plans in the upcoming job window and freezes retry-safe peak-risk payloads.
+  let threshold = if payload.hasKey("risk_threshold_kw"): payload{"risk_threshold_kw"}.getFloat else: 0.0
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    WITH risk_plans AS (
+      SELECT tenant_id::text AS tenant_id, id::text AS plan_id, site_id::text AS site_id,
+        confidence_band, risk_summary, savings_estimate, expires_at
+      FROM curtailment_plans
+      WHERE tenant_id = ?::uuid AND status = 'ready'
+        AND expires_at > now()
+        AND COALESCE((risk_summary->>'forecast_band_kw')::numeric, 0) >= ?
+    ), inserted AS (
+      INSERT INTO outbox_events (tenant_id, event_type, event_id, destination, payload, status)
+      SELECT tenant_id::uuid, 'energy.peak_risk_detected', 'peak-risk-' || plan_id, 'local',
+        jsonb_build_object('event_type','energy.peak_risk_detected','plan_id',plan_id,'site_id',site_id,
+          'confidence_band',confidence_band,'risk_summary',risk_summary,'savings_estimate',savings_estimate,
+          'window_start', COALESCE(?::text, ''), 'window_end', COALESCE(?::text, '')),
+        'sent'
+      FROM risk_plans
+      ON CONFLICT (tenant_id, destination, event_id) DO UPDATE
+        SET payload = EXCLUDED.payload, status = 'sent', updated_at = now()
+      RETURNING 1
+    ) SELECT COUNT(*)::text FROM inserted
+  """, ctx.tenantId, $threshold, payload{"window_start"}.getStr, payload{"window_end"}.getStr):
+    result = parseInt(row[0])
+
+proc enqueueOptionalPeakRiskIntegrations*(pool: DbPool; ctx: TenantContext; payload: JsonNode): int =
+  ## Queues retry-safe optional ecosystem events from already-rendered local peak-risk payloads.
+  let db = pool.openConnection()
+  defer: db.close()
+  for row in db.getAllRows(sql"""
+    WITH local_peak AS (
+      SELECT tenant_id, event_id, payload FROM outbox_events
+      WHERE tenant_id = ?::uuid AND event_type = 'energy.peak_risk_detected' AND destination = 'local'
+        AND created_at >= now() - interval '1 day'
+    ), inserted AS (
+      INSERT INTO outbox_events (tenant_id, event_type, event_id, destination, payload, status)
+      SELECT tenant_id, 'energy.peak_risk_detected', event_id || '-hub', 'notification_hub', payload, 'queued'
+      FROM local_peak
+      ON CONFLICT (tenant_id, destination, event_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()
+      RETURNING 1
+    ) SELECT COUNT(*)::text FROM inserted
+  """, ctx.tenantId): result += parseInt(row[0])
+  for row in db.getAllRows(sql"""
+    WITH local_peak AS (
+      SELECT tenant_id, event_id, payload FROM outbox_events
+      WHERE tenant_id = ?::uuid AND event_type = 'energy.peak_risk_detected' AND destination = 'local'
+        AND created_at >= now() - interval '1 day'
+    ), inserted AS (
+      INSERT INTO outbox_events (tenant_id, event_type, event_id, destination, payload, status)
+      SELECT tenant_id, 'energy.peak_risk_detected', event_id || '-workflow', 'workflow_engine', payload, 'queued'
+      FROM local_peak
+      ON CONFLICT (tenant_id, destination, event_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()
+      RETURNING 1
+    ) SELECT COUNT(*)::text FROM inserted
+  """, ctx.tenantId): result += parseInt(row[0])

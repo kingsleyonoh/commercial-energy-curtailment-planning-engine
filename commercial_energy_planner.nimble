@@ -21,6 +21,9 @@ task build, "Compile the web/worker binary":
 task migrate, "Run idempotent SQL migrations":
   exec "nim c -r src/db/migrations.nim"
 
+task release_migrate, "Run production release migrations before web/worker start":
+  exec "nim c -d:release -r src/db/migrations.nim"
+
 task setup, "Run migrations and first-run seed":
   exec "nim c -r src/setup.nim"
 

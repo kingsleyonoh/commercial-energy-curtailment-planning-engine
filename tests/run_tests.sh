@@ -33,6 +33,9 @@ bash tests/verify_batch_017_playwright_flows.sh
 bash tests/verify_batch_018_phase2_closeout_recovery.sh
 bash tests/verify_batch_018_live_e2e_stack.sh
 bash tests/verify_batch_018_bugfix_e2e_locator.sh
+bash tests/verify_phase3_optional_integrations.sh
+bash tests/verify_batch_019_observability_release.sh
+bash tests/verify_phase3_final_evidence_audit.sh
 bash tests/verify_playwright_npx_resolution.sh
 bash tests/verify_phase1_live_harness_resilience.sh
 if [ "$mode" = "integration" ] || [ "$mode" = "all" ]; then

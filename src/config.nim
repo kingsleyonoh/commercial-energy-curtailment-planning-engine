@@ -113,7 +113,7 @@ proc loadIntegrationConfig(): IntegrationConfig =
     natsCredsPath: envStr("IOT_NATS_CREDS", ""),
     notificationHubUrl: envStr("NOTIFICATION_HUB_URL", "http://localhost:3847"),
     notificationHubApiKey: envStr("NOTIFICATION_HUB_API_KEY", ""),
-    workflowEngineUrl: envStr("WORKFLOW_ENGINE_URL", "https://workflows.kingsleyonoh.com"),
+    workflowEngineUrl: envStr("WORKFLOW_ENGINE_URL", "http://localhost:3851"),
     workflowEngineApiKey: envStr("WORKFLOW_ENGINE_API_KEY", ""),
     workflowPlanApprovalId: envStr("WORKFLOW_PLAN_APPROVAL_ID", ""),
     workflowPeakRiskId: envStr("WORKFLOW_PEAK_RISK_ID", "")
