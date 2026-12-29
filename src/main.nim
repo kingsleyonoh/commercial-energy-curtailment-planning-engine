@@ -2,8 +2,7 @@ import std/[json, options, strformat, strutils]
 import config
 import db/db_pool
 import auth/[api_keys, jwt, tenant_context]
-import api/errors
-import api/routes
+import api/[errors, request_guards, routes]
 import jobs/job_runner
 import observability/[health, logging, metrics]
 import ui/routes as ui_routes
@@ -98,6 +97,8 @@ proc respondUiCommand(request: Request; pool: DbPool; cfg: AppConfig; message: s
       respondHtml(request, 401, ui_routes.renderAuthRequired())
     elif not ctx.get.hasRole([trAdmin]):
       respondHtml(request, 403, ui_routes.renderCommandError("admin role required"))
+    elif bodyExceedsLimit(cfg, request.body):
+      respondHtml(request, 413, ui_routes.renderCommandError("request body exceeds MAX_UPLOAD_BYTES"))
     else:
       try:
         let form = parseFormBody(request.body)
@@ -106,7 +107,7 @@ proc respondUiCommand(request: Request; pool: DbPool; cfg: AppConfig; message: s
         else:
           respondHtml(request, 200, ui_routes.renderCommandStatus(message, action(ctx.get, form)))
       except CatchableError as exc:
-        respondHtml(request, 400, ui_routes.renderCommandError(exc.msg))
+        respondHtml(request, 400, ui_routes.renderCommandError(sanitizeLogText(exc.msg)))
 proc uiAuthContext(cfg: AppConfig; headers: openArray[(string, string)]): Option[TenantContext] =
   for (name, value) in headers:
     if name.toLowerAscii == "authorization" and value.startsWith("Bearer "):

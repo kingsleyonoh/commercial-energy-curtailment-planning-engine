@@ -1,4 +1,4 @@
-import std/[json, math, options, strutils]
+import std/[json, math, options]
 import ../config
 import ../auth/tenant_context
 import ../db/[db_pool, planning_repositories]
@@ -79,7 +79,7 @@ proc policyCost(policy: string; scan: DuckDbScanResult; snapshot: JsonNode; plan
       "rejected_actions": decision.rejectedActions, "savings_estimate": decision.savingsEstimate,
       "risk_summary": decision.riskSummary}
     result["planner_reduction_kw"] = %reduction
-    result["battery_cycles"] = %(if ($decision.selectedActions).contains("discharge_battery"): 1 else: 0)
+    result["battery_cycles"] = %(if hasActionType(decision.selectedActions, "discharge_battery"): 1 else: 0)
 
 proc allPolicyResults(pool: DbPool; ctx: TenantContext; replay: ReplayRunRecord; scan: DuckDbScanResult): JsonNode =
   let plannerDecision = replayPlannerDecision(pool, ctx, replay, scan)

@@ -22,8 +22,13 @@ Thumbs.db
 
 # Environment and secrets
 .env
+.env*
 .env.*
 !.env.example
+!**/.env.example
+**/credentials.json
+**/*.key
+**/*.pem
 
 # Database/runtime data
 *.db

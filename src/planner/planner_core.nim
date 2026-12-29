@@ -1,4 +1,4 @@
-import std/[json, strutils]
+import std/[json, math]
 import ../auth/tenant_context
 import ../validation/asset_inputs
 import action_matrix
@@ -41,8 +41,8 @@ proc validateInput*(ctx: TenantContext; input: PlannerInput) =
     raise newException(ValueError, "site_id and tariff_id are required")
   if input.inputSnapshot.isNil:
     raise newException(ValueError, "input snapshot is required for replayable planning")
-  if input.forecastBandKw < 0:
-    raise newException(ValueError, "forecast band kW cannot be negative")
+  if input.forecastBandKw.classify in {fcNaN, fcInf, fcNegInf} or input.forecastBandKw < 0:
+    raise newException(ValueError, "forecast band kW cannot be negative or non-finite")
 
 proc bandName(band: ConfidenceBand): string = $band
 
@@ -176,6 +176,13 @@ proc addBindingRejections(rejected, binding: JsonNode) =
   for item in rejected:
     if item{"binding_constraint"}.getBool: binding.add(%item{"code"}.getStr)
 
+proc hasActionType*(actions: JsonNode; actionType: string): bool =
+  if actions.isNil or actions.kind != JArray: return false
+  for item in actions:
+    if item.kind == JObject and item{"action_type"}.getStr == actionType:
+      return true
+  false
+
 proc makeDecision(input: PlannerInput; tariff: PlannerTariff; selected, rejected, binding: JsonNode; selectedSavings: float): PlannerDecision =
   PlannerDecision(selectedActions: selected, rejectedActions: rejected,
     savingsEstimate: %*{"expected_savings": selectedSavings, "currency": tariff.currency,
@@ -183,7 +190,7 @@ proc makeDecision(input: PlannerInput; tariff: PlannerTariff; selected, rejected
     riskSummary: %*{"confidence_band": input.confidenceBand.bandName,
       "forecast_band_kw": input.forecastBandKw,
       "binding_constraints": binding, "comfort_risk": if selectedSavings > 0: "low" else: "none",
-      "battery_cycle_impact": if ($selected).contains("discharge_battery"): "one_cycle_or_less" else: "none"})
+      "battery_cycle_impact": if hasActionType(selected, "discharge_battery"): "one_cycle_or_less" else: "none"})
 
 proc generateCurtailmentPlan*(ctx: TenantContext; input: PlannerInput; tariff: PlannerTariff; assets: seq[PlannerAsset]; staleForecast: bool): PlannerDecision =
   ## physical feasibility before economics: tariff/action, comfort, battery SOC,

@@ -2,6 +2,7 @@ import std/[json]
 import db_connector/db_postgres
 import ../config
 import ../db/db_pool
+import logging
 
 proc dbHealthStatus*(pool: DbPool): JsonNode =
   try:
@@ -10,7 +11,8 @@ proc dbHealthStatus*(pool: DbPool): JsonNode =
     let value = db.getValue(sql"SELECT 1")
     %*{"ok": value == "1", "database": "reachable"}
   except CatchableError as exc:
-    %*{"ok": false, "database": "unreachable", "error": exc.msg}
+    logError("health.db_unreachable", "database health check failed", %*{"error": exc.msg})
+    %*{"ok": false, "database": "unreachable", "error": "database connection failed"}
 
 proc readinessStatus*(pool: DbPool; cfg: AppConfig): JsonNode =
   try:
@@ -24,4 +26,5 @@ proc readinessStatus*(pool: DbPool; cfg: AppConfig): JsonNode =
       "workflow_engine_enabled": cfg.features.workflowEngineEnabled
     }}
   except CatchableError as exc:
-    %*{"ok": false, "mode": $cfg.appMode, "job_table": false, "outbox_table": false, "error": exc.msg}
+    logError("health.readiness_failed", "readiness check failed", %*{"error": exc.msg})
+    %*{"ok": false, "mode": $cfg.appMode, "job_table": false, "outbox_table": false, "error": "readiness check failed"}

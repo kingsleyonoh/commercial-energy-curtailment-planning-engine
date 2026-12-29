@@ -1,6 +1,7 @@
-import std/[json, strutils, tables]
+import std/[json, tables]
 import ../config
 import events_outbox
+import http_safety
 
 type
   IntegrationHttpRequest* = object
@@ -14,16 +15,15 @@ type
     retryAfterSeconds*: int
     error*: string
 
-proc joinUrl(base, path: string): string =
-  base.strip(leading = false, trailing = true, chars = {'/'}) & path
-
 proc buildNotificationHubRequest*(cfg: AppConfig; event: OutboxEvent): IntegrationHttpRequest =
   if not cfg.features.notificationHubEnabled:
     raise newException(ValueError, "NOTIFICATION_HUB_ENABLED=false")
   if cfg.integrations.notificationHubApiKey.len == 0:
     raise newException(ValueError, "NOTIFICATION_HUB_API_KEY is required when Notification Hub is enabled")
-  IntegrationHttpRequest(`method`: "POST", url: joinUrl(cfg.integrations.notificationHubUrl, "/api/events"),
-    headers: {"X-API-Key": cfg.integrations.notificationHubApiKey, "Content-Type": "application/json"}.toTable,
+  let apiKey = validateHeaderValue(cfg.integrations.notificationHubApiKey, "NOTIFICATION_HUB_API_KEY")
+  IntegrationHttpRequest(`method`: "POST",
+    url: joinIntegrationUrl(cfg.integrations.notificationHubUrl, "/api/events", "NOTIFICATION_HUB_URL"),
+    headers: {"X-API-Key": apiKey, "Content-Type": "application/json"}.toTable,
     body: %*{"tenant_id": event.tenantId, "event_type": event.eventType, "event_id": event.eventId,
       "destination": "notification_hub", "payload": event.payload})
 

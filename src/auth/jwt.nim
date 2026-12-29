@@ -21,6 +21,8 @@ proc hmacSha256*(unsignedToken: string; cfg: AppConfig): string =
 proc issueJwt*(cfg: AppConfig; ctx: TenantContext; expiresInSeconds: int = 8 * 60 * 60): string =
   if ctx.userId.isNone:
     raise newException(ValueError, "JWT requires a user context")
+  if expiresInSeconds <= 0:
+    raise newException(ValueError, "JWT expiration must be positive")
   let header = %*{"alg": "HS256", "typ": "JWT"}
   let payload = %*{
     "tenant_id": ctx.tenantId,
@@ -40,7 +42,12 @@ proc verifyJwt*(cfg: AppConfig; token: string): Option[TenantContext] =
   if not constantTimeEquals(hmacSha256(unsignedToken, cfg), parts[2]):
     return none(TenantContext)
   try:
+    let header = parseJson(base64UrlDecode(parts[0]))
+    if header.kind != JObject or header{"alg"}.getStr != "HS256":
+      return none(TenantContext)
     let payload = parseJson(base64UrlDecode(parts[1]))
+    if payload.kind != JObject or not payload.hasKey("exp") or payload{"exp"}.kind != JInt:
+      return none(TenantContext)
     if payload{"exp"}.getInt <= now().utc.toTime.toUnix:
       return none(TenantContext)
     some(fromJwtClaims(

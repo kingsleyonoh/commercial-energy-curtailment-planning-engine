@@ -11,9 +11,31 @@ type
     windowStart: float
     count: int
 
+const MaxRateLimitBuckets* = 4096
+
 var rateLimitBuckets = initTable[string, RateLimitBucket]()
 var rateLimitLock: Lock
 initLock(rateLimitLock)
+
+proc pruneRateLimitBuckets(nowSeconds: float; windowSeconds: int) =
+  let window = float(windowSeconds)
+  var expired: seq[string] = @[]
+  var oldestKey = ""
+  var oldestStart = nowSeconds + 1.0
+  for key, bucket in rateLimitBuckets.pairs:
+    if nowSeconds - bucket.windowStart >= window:
+      expired.add(key)
+    elif bucket.windowStart < oldestStart:
+      oldestStart = bucket.windowStart
+      oldestKey = key
+  for key in expired:
+    rateLimitBuckets.del(key)
+  if rateLimitBuckets.len >= MaxRateLimitBuckets and oldestKey.len > 0:
+    rateLimitBuckets.del(oldestKey)
+
+proc rateLimitBucketCount*(): int =
+  withLock rateLimitLock:
+    result = rateLimitBuckets.len
 
 proc firstForwardedIp(value: string): string =
   let comma = value.find(',')
@@ -56,6 +78,8 @@ proc rateLimitDecision(cfg: AppConfig; bucketKey: string; maxRequests: int): Rat
     return RateLimitDecision(allowed: true, retryAfterSeconds: 0)
   let nowSeconds = epochTime()
   withLock rateLimitLock:
+    if rateLimitBuckets.len >= MaxRateLimitBuckets:
+      pruneRateLimitBuckets(nowSeconds, cfg.rateLimitWindowSeconds)
     var bucket = RateLimitBucket(windowStart: nowSeconds, count: 0)
     if rateLimitBuckets.hasKey(bucketKey): bucket = rateLimitBuckets[bucketKey]
     if nowSeconds - bucket.windowStart >= float(cfg.rateLimitWindowSeconds):

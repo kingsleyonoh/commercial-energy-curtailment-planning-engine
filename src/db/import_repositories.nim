@@ -39,6 +39,32 @@ proc persistImportedIntervalReading*(pool: DbPool; ctx: TenantContext; siteId, s
           quality = EXCLUDED.quality, payload = EXCLUDED.payload, updated_at = now()
   """, ctx.tenantId, siteId, source, observedAt, intervalMins, kw, kwh, quality, $payload)
 
+proc persistImportedIntervalReadingsBatch*(pool: DbPool; ctx: TenantContext; siteId: string; rows: seq[JsonNode]) =
+  if rows.len == 0: return
+  let db = pool.openConnection()
+  defer: db.close()
+  db.exec(sql"BEGIN")
+  try:
+    for row in rows:
+      let source = if row{"source"}.getStr.len > 0: row{"source"}.getStr else: "csv"
+      let observedAt = row{"observed_at"}.getStr.strip
+      let intervalMins = if row.hasKey("interval_mins"): row{"interval_mins"}.getInt else: 15
+      let kw = if row.hasKey("kw"): row{"kw"}.getFloat else: 0
+      let kwh = if row.hasKey("kwh"): row{"kwh"}.getFloat else: 0
+      let quality = if row{"quality"}.getStr.len > 0: row{"quality"}.getStr else: "actual"
+      db.exec(sql"""
+        INSERT INTO interval_readings (tenant_id, site_id, source, observed_at, interval_mins, kw, kwh, quality, payload)
+        VALUES (?::uuid, ?::uuid, ?, ?::timestamptz, ?, ?, ?, ?, ?::jsonb)
+        ON CONFLICT (tenant_id, site_id, source, observed_at) DO UPDATE
+          SET interval_mins = EXCLUDED.interval_mins, kw = EXCLUDED.kw, kwh = EXCLUDED.kwh,
+              quality = EXCLUDED.quality, payload = EXCLUDED.payload, updated_at = now()
+      """, ctx.tenantId, siteId, source, observedAt, intervalMins, kw, kwh, quality, $row)
+    db.exec(sql"COMMIT")
+  except CatchableError:
+    try: db.exec(sql"ROLLBACK")
+    except CatchableError: discard
+    raise
+
 proc persistImportedTariff*(pool: DbPool; ctx: TenantContext; siteId, name, tariffType, currency: string; rules: JsonNode; status: string): string =
   let db = pool.openConnection()
   defer: db.close()
