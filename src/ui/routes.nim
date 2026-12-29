@@ -3,7 +3,7 @@ import ../auth/tenant_context
 import page_context
 
 proc esc*(value: string): string =
-  value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+  value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
 proc field(node: JsonNode; key: string): string =
   if node.isNil or node.kind != JObject or not node.hasKey(key): "" else: node{key}.getStr

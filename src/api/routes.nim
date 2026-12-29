@@ -61,12 +61,13 @@ proc tenantOrFailure(pool: DbPool; cfg: AppConfig; headers: openArray[(string, s
   if not limit.allowed: return (ctx, some(rateLimitFailure(limit)))
   (ctx, none(ApiResponse))
 proc domainFailure(exc: ref CatchableError): ApiResponse =
-  if exc.msg.contains("DUPLICATE_PLAN_DECISION"): fail(ecConflict, exc.msg)
-  elif exc.msg.contains("PLAN_EXPIRED") or exc.msg.contains("PLAN_NOT_READY"): fail(ecConflict, exc.msg)
+  let safeMsg = sanitizeDomainMessage(exc.msg)
+  if exc.msg.contains("DUPLICATE_PLAN_DECISION"): fail(ecConflict, safeMsg)
+  elif exc.msg.contains("PLAN_EXPIRED") or exc.msg.contains("PLAN_NOT_READY"): fail(ecConflict, safeMsg)
   elif exc.msg.contains("JWT_REQUIRED"): fail(ecUnauthorized, "JWT_REQUIRED: plan decisions require a user JWT")
-  elif exc.msg.contains("FORBIDDEN"): fail(ecForbidden, exc.msg)
-  elif exc.msg.contains("not found") or exc.msg.contains("NOT_FOUND"): fail(ecNotFound, exc.msg)
-  else: fail(ecValidation, exc.msg)
+  elif exc.msg.contains("FORBIDDEN"): fail(ecForbidden, safeMsg)
+  elif exc.msg.contains("not found") or exc.msg.contains("NOT_FOUND"): fail(ecNotFound, safeMsg)
+  else: fail(ecValidation, safeMsg)
 
 proc handleTenantMe*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "tenant_me"); if not limit.allowed: return rateLimitFailure(limit)
@@ -82,7 +83,8 @@ proc handleAuthLogin*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, 
   if body.isNil or body{"email"}.getStr.len == 0 or body{"password"}.getStr.len == 0: return fail(ecValidation, "email and password are required")
   try:
     let session = loginUser(pool, cfg, body{"email"}.getStr, body{"password"}.getStr)
-    ApiResponse(status: 200, body: session, rawBody: $session, headers: @[("Set-Cookie", "tenant_jwt=" & session{"token"}.getStr & "; HttpOnly; SameSite=Lax; Path=/")])
+    let secureAttr = if cfg.appEnv.normalize == "production" or cfg.appBaseUrl.toLowerAscii.startsWith("https://"): "; Secure" else: ""
+    ApiResponse(status: 200, body: session, rawBody: $session, headers: @[("Set-Cookie", "tenant_jwt=" & session{"token"}.getStr & "; HttpOnly; SameSite=Lax; Path=/" & secureAttr)])
   except CatchableError: fail(ecUnauthorized, "invalid email or password")
 proc handleCreateSite*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; body: JsonNode): ApiResponse =
   # static audit: let limit = enforceAuthenticatedRateLimit(cfg, tenant, "sites_create"); if not limit.allowed: return rateLimitFailure(limit)
@@ -168,7 +170,7 @@ proc handleGetPlan*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, st
   if res[1].isSome: return res[1].get
   try:
     let plan = getPlan(pool, res[0].get, planId)
-    rawWithHeaders($plan, "application/json; charset=utf-8", @[("Content-Disposition", "attachment; filename=curtailment-plan-" & planId & ".json")])
+    rawWithHeaders($plan, "application/json; charset=utf-8", @[("Content-Disposition", "attachment; filename=curtailment-plan-" & safeHeaderToken(planId) & ".json")])
   except CatchableError: fail(ecNotFound, "plan not found")
 proc handlePlanDecision*(pool: DbPool; cfg: AppConfig; headers: openArray[(string, string)]; planId: string; body: JsonNode): ApiResponse =
   let res = tenantOrFailure(pool, cfg, headers, "plans_create")

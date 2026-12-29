@@ -142,6 +142,9 @@ proc setTariffStatusForUi*(pool: DbPool; ctx: TenantContext; tariffId, status: s
 
 proc setIntegrationForUi*(pool: DbPool; ctx: TenantContext; integration, enabled, configText: string): JsonNode =
   ensureAdmin(ctx)
+  let cleanIntegration = integration.strip
+  if cleanIntegration notin ["iot_sensor_data_aggregator", "notification_hub", "workflow_engine"]:
+    raise newException(ValueError, "unsupported integration")
   let isEnabled = enabled == "on" or enabled == "true"
   let configJson = parseObjectJson(configText)
   let status = if isEnabled: "degraded" else: "disabled"
@@ -154,7 +157,7 @@ proc setIntegrationForUi*(pool: DbPool; ctx: TenantContext; integration, enabled
       SET enabled = EXCLUDED.enabled, config = EXCLUDED.config, status = EXCLUDED.status,
         last_checked_at = now(), updated_at = now()
     RETURNING integration, status
-  """, ctx.tenantId, integration, isEnabled, $configJson, status)
+  """, ctx.tenantId, cleanIntegration, isEnabled, $configJson, status)
   commandJson("integration", row[0], row[1])
 
 proc updateTenantIdentityForUi*(pool: DbPool; ctx: TenantContext; displayName, contactText: string): JsonNode =

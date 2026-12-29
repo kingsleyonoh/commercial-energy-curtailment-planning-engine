@@ -117,21 +117,13 @@ proc getTariffForPlan*(pool: DbPool; ctx: TenantContext; tariffId: string): Opti
   if row.len == 0 or row[0].len == 0: return none(PlanTariffRecord)
   some(PlanTariffRecord(id: row[0], tenantId: row[1], siteId: row[2], tariffType: row[3], currency: row[4], rules: parseJsonOrEmpty(row[5]), updatedAt: row[6]))
 
+const MaxIntervalQueryRows* = 100_000
 proc loadQualifiedIntervalWindow*(pool: DbPool; ctx: TenantContext; siteId: string; windowStart, windowEnd: DateTime): QualifiedIntervalWindow =
-  let db = pool.openConnection()
-  defer: db.close()
-  var readings: seq[IntervalReading] = @[]
-  for row in db.getAllRows(sql"""
-    SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-      interval_mins::text, kw::text, kwh::text, quality, source
-    FROM interval_readings
-    WHERE tenant_id = ?::uuid AND site_id = ?::uuid
-      AND observed_at >= ?::timestamptz AND observed_at < ?::timestamptz
-    ORDER BY observed_at
-  """, ctx.tenantId, siteId, windowStart.utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"), windowEnd.utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")):
-    readings.add(IntervalReading(tenantId: ctx.tenantId, siteId: siteId,
-      source: row[5], observedAt: parseUtcText(row[0]), intervalMins: parseInt(row[1]),
-      kw: parseFloat(row[2]), kwh: parseFloat(row[3]), quality: qualityFromText(row[4])))
+  let db = pool.openConnection(); defer: db.close()
+  let rows = db.getAllRows(sql"""SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), interval_mins::text, kw::text, kwh::text, quality, source FROM interval_readings WHERE tenant_id = ?::uuid AND site_id = ?::uuid AND observed_at >= ?::timestamptz AND observed_at < ?::timestamptz ORDER BY observed_at LIMIT ?""", ctx.tenantId, siteId, windowStart.utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"), windowEnd.utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'"), MaxIntervalQueryRows + 1)
+  if rows.len > MaxIntervalQueryRows: raise newException(ValueError, "INTERVAL_WINDOW_TOO_LARGE: requested window exceeds max interval row limit")
+  var readings = newSeqOfCap[IntervalReading](rows.len)
+  for row in rows: readings.add(IntervalReading(tenantId: ctx.tenantId, siteId: siteId, source: row[5], observedAt: parseUtcText(row[0]), intervalMins: parseInt(row[1]), kw: parseFloat(row[2]), kwh: parseFloat(row[3]), quality: qualityFromText(row[4])))
   qualifyReadings(ctx, siteId, windowStart, windowEnd, readings)
 
 proc listAssetsForPlan*(pool: DbPool; ctx: TenantContext; siteId: string): seq[PlanAssetRecord] =
@@ -232,7 +224,11 @@ proc markReplayRunRunning*(pool: DbPool; ctx: TenantContext; replayId: string) =
   db.exec(sql"UPDATE replay_runs SET status = 'running', updated_at = now() WHERE tenant_id = ?::uuid AND id = ?::uuid AND status IN ('queued','running')", ctx.tenantId, replayId)
 proc loadReplayIntervals*(pool: DbPool; ctx: TenantContext; siteId, windowStart, windowEnd: string): seq[ReplayIntervalRecord] =
   let db = pool.openConnection(); defer: db.close()
-  for row in db.getAllRows(sql"""SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), kw::text, kwh::text, quality FROM interval_readings WHERE tenant_id = ?::uuid AND site_id = ?::uuid AND observed_at >= ?::timestamptz AND observed_at < ?::timestamptz ORDER BY observed_at""", ctx.tenantId, siteId, windowStart, windowEnd): result.add(ReplayIntervalRecord(observedAt: row[0], kw: parseFloat(row[1]), kwh: parseFloat(row[2]), quality: row[3]))
+  let rows = db.getAllRows(sql"""SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), kw::text, kwh::text, quality FROM interval_readings WHERE tenant_id = ?::uuid AND site_id = ?::uuid AND observed_at >= ?::timestamptz AND observed_at < ?::timestamptz ORDER BY observed_at LIMIT ?""", ctx.tenantId, siteId, windowStart, windowEnd, MaxIntervalQueryRows + 1)
+  if rows.len > MaxIntervalQueryRows:
+    raise newException(ValueError, "INTERVAL_WINDOW_TOO_LARGE: replay window exceeds max interval row limit")
+  result = newSeqOfCap[ReplayIntervalRecord](rows.len)
+  for row in rows: result.add(ReplayIntervalRecord(observedAt: row[0], kw: parseFloat(row[1]), kwh: parseFloat(row[2]), quality: row[3]))
 proc replayInputEvidence*(pool: DbPool; ctx: TenantContext; siteId, windowStart, windowEnd: string): JsonNode =
   result = %*{"tenant_scope": {"tenant_id": ctx.tenantId, "site_id": siteId}, "quality_counts": {"actual": 0, "estimated": 0, "missing": 0}, "source_import_ids": [], "source_names": []}
   let db = pool.openConnection(); defer: db.close()

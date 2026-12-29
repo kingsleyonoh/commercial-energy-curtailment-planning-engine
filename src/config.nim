@@ -129,6 +129,20 @@ proc loadPlannerDefaults(): PlannerDefaults =
     sourcePriority: SourcePriority
   )
 
+proc validateConfigBounds(cfg: AppConfig) =
+  if cfg.port < 1 or cfg.port > 65535:
+    raise newException(ValueError, "PORT must be between 1 and 65535")
+  if cfg.dbPoolSize < 1:
+    raise newException(ValueError, "DB_POOL_SIZE must be at least 1")
+  if cfg.maxUploadBytes < 0:
+    raise newException(ValueError, "MAX_UPLOAD_BYTES cannot be negative")
+  if cfg.planner.intervalMins < 1:
+    raise newException(ValueError, "DEFAULT_INTERVAL_MINS must be at least 1")
+  if cfg.planner.forecastMinHistoryDays < 1:
+    raise newException(ValueError, "FORECAST_MIN_HISTORY_DAYS must be at least 1")
+  if cfg.planner.forecastPreferredHistoryDays < 1:
+    raise newException(ValueError, "FORECAST_PREFERRED_HISTORY_DAYS must be at least 1")
+
 proc loadConfig*(): AppConfig =
   result = AppConfig(
     appEnv: envStr("APP_ENV", "development"),
@@ -165,14 +179,15 @@ proc loadConfig*(): AppConfig =
     integrations: loadIntegrationConfig(),
     planner: loadPlannerDefaults()
   )
+  validateConfigBounds(result)
 
 proc requireProductionSecrets*(cfg: AppConfig) =
-  if cfg.appEnv == "production":
-    if cfg.jwtSecret == "change-me":
+  if cfg.appEnv.normalize == "production":
+    if cfg.jwtSecret.strip.len == 0 or cfg.jwtSecret == "change-me":
       raise newException(ValueError, "JWT_SECRET must be set in production")
-    if cfg.apiKeyPepper == "change-me":
+    if cfg.apiKeyPepper.strip.len == 0 or cfg.apiKeyPepper == "change-me":
       raise newException(ValueError, "API_KEY_PEPPER must be set in production")
-    if cfg.defaultAdminPassword == "change-me":
+    if cfg.defaultAdminPassword.strip.len == 0 or cfg.defaultAdminPassword == "change-me":
       raise newException(ValueError, "DEFAULT_ADMIN_PASSWORD must be set in production")
-    if cfg.defaultAdminEmail == "admin@example.com":
+    if cfg.defaultAdminEmail.strip.len == 0 or cfg.defaultAdminEmail == "admin@example.com":
       raise newException(ValueError, "DEFAULT_ADMIN_EMAIL must be set in production")

@@ -52,11 +52,16 @@ proc statusFor(validCount, invalidCount: int): string =
   if validCount == 0 and invalidCount > 0: "failed"
   elif invalidCount > 0: "completed_with_errors" else: "completed"
 proc parseImportPayload*(body: JsonNode): seq[JsonNode] = import_parsers.parseImportPayload(body)
+const MaxImportRows* = 40_000
+
 proc ensureImportPayloadWithinLimit*(cfg: AppConfig; body: JsonNode) =
   if body.isNil or cfg.maxUploadBytes <= 0: return
   if body.hasKey("content") and body{"content"}.getStr.len > cfg.maxUploadBytes: raise newException(ValueError, "import content exceeds MAX_UPLOAD_BYTES")
 proc checkedImportRows(cfg: AppConfig; body: JsonNode): seq[JsonNode] =
-  ensureImportPayloadWithinLimit(cfg, body); parseImportPayload(body)
+  ensureImportPayloadWithinLimit(cfg, body)
+  result = parseImportPayload(body)
+  if result.len > MaxImportRows:
+    raise newException(ValueError, "import row count exceeds MAX_IMPORT_ROWS")
 
 proc baseReport(ctx: TenantContext; body: JsonNode; kind: ImportKind): ImportReport =
   ImportReport(tenantId: ctx.tenantId, siteId: body{"site_id"}.getStr,
@@ -101,12 +106,6 @@ proc detectMissingIntervals*(siteId: string; acceptedRows: seq[JsonNode]; cfg: A
 proc rowFloat(row: JsonNode; key: string): float =
   if row.hasKey(key): row{key}.getFloat else: 0
 
-proc rowInt(row: JsonNode; key: string; fallback: int): int =
-  if row.hasKey(key): row{key}.getInt else: fallback
-
-proc rowQuality(row: JsonNode): string =
-  if row{"quality"}.getStr.len > 0: row{"quality"}.getStr else: "actual"
-
 proc rowSource(row: JsonNode): string =
   if row{"source"}.getStr.len > 0: row{"source"}.getStr else: "csv"
 
@@ -126,12 +125,8 @@ proc mergedAssetConstraints(row: JsonNode): JsonNode =
     for key, value in row{"telemetry"}:
       if not result.hasKey(key): result[key] = value
 
-proc persistReading(pool: DbPool; ctx: TenantContext; siteId: string; row: JsonNode) =
-  persistImportedIntervalReading(pool, ctx, siteId, rowSource(row), row.normalizedObservedAt,
-    rowInt(row, "interval_mins", 15), rowFloat(row, "kw"), rowFloat(row, "kwh"), rowQuality(row), row)
-
 proc finalizeReadingRows(pool: DbPool; ctx: TenantContext; cfg: AppConfig; report: var ImportReport; acceptedByInterval: Table[string, JsonNode]; missingMarkers: Table[string, bool]) =
-  var acceptedRows: seq[JsonNode] = @[]
+  var acceptedRows = newSeqOfCap[JsonNode](acceptedByInterval.len)
   for key, row in acceptedByInterval:
     if missingMarkers.hasKey(key): row["quality"] = %"missing"
     acceptedRows.add(row)
@@ -141,7 +136,8 @@ proc finalizeReadingRows(pool: DbPool; ctx: TenantContext; cfg: AppConfig; repor
   acceptedRows.sort(proc (a, b: JsonNode): int = cmp(a.normalizedObservedAt, b.normalizedObservedAt))
   for row in acceptedRows:
     row["source_name"] = %report.sourceName; row["import_type"] = %"readings"
-    report.records.add(row); persistReading(pool, ctx, report.siteId, row)
+    report.records.add(row)
+  persistImportedIntervalReadingsBatch(pool, ctx, report.siteId, acceptedRows)
 
 proc importReadings*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: JsonNode): ImportReport =
   result = baseReport(ctx, body, ikReadings)

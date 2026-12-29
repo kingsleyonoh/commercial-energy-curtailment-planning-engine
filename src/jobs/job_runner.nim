@@ -65,8 +65,9 @@ proc dispatchOutboxEventJob(pool: DbPool; cfg: AppConfig; job: JobRun) =
         markOutboxSent(pool, claimed.get)
         logInfo("outbox.sent", "outbox event dispatched", %*{"outbox_id": claimed.get.id, "destination": claimed.get.destination})
       except CatchableError as exc:
-        markOutboxRetrying(pool, claimed.get, exc.msg)
-        logError("outbox.retrying", "outbox event dispatch failed", %*{"outbox_id": claimed.get.id, "destination": claimed.get.destination, "error": exc.msg})
+        let safeError = sanitizeLogText(exc.msg)
+        markOutboxRetrying(pool, claimed.get, safeError)
+        logError("outbox.retrying", "outbox event dispatch failed", %*{"outbox_id": claimed.get.id, "destination": claimed.get.destination, "error": safeError})
     else:
       logInfo("outbox.empty", "no queued outbox event available", %*{"job_id": job.id}))
 
@@ -95,7 +96,7 @@ proc runWorkerLoop*(pool: DbPool; cfg: AppConfig; once = false) =
       try:
         executeJob(pool, cfg, claimed.get)
       except CatchableError as exc:
-        markJobRetrying(pool, claimed.get, exc.msg)
+        markJobRetrying(pool, claimed.get, sanitizeLogText(exc.msg))
     elif once:
       break
     else:

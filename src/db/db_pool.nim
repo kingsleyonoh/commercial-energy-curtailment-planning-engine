@@ -13,7 +13,7 @@ type
     lock: Lock
 
 proc connInfoValue(value: string): string =
-  value.replace("'", "\\'")
+  value.replace("\\", "\\\\").replace("'", "\\'")
 
 proc postgresConnInfo*(databaseUrl: string): string =
   if databaseUrl.startsWith("postgres://") or databaseUrl.startsWith("postgresql://"):
@@ -25,6 +25,8 @@ proc postgresConnInfo*(databaseUrl: string): string =
     if parsed.port.len > 0: result.add(" port='" & connInfoValue(parsed.port) & "'")
     if parsed.username.len > 0: result.add(" user='" & connInfoValue(decodeUrl(parsed.username)) & "'")
     if parsed.password.len > 0: result.add(" password='" & connInfoValue(decodeUrl(parsed.password)) & "'")
+    if not parsed.query.contains("connect_timeout="):
+      result.add(" connect_timeout='10'")
   else:
     result = databaseUrl
 

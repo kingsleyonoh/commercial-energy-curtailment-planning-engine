@@ -1,4 +1,4 @@
-import std/[json, options, strutils]
+import std/[json, options, strutils, times]
 import ../config
 import ../auth/tenant_context
 import ../db/[db_pool, planning_repositories]
@@ -29,13 +29,41 @@ proc replayJson(record: ReplayRunRecord): JsonNode =
 proc replayPolicyToken(value: string): string =
   strip(value).toLowerAscii
 
-proc policiesFromBody(body: JsonNode): seq[string] =
+const MaxReplayWindowDays* = 400
+
+proc parseReplayUtc(value: string): DateTime =
+  let text = value.strip
+  for pattern in ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:sszzz"]:
+    try: return parse(text, pattern, utc())
+    except ValueError: discard
+  raise newException(ValueError, "replay window timestamps must be ISO-8601 UTC")
+
+proc validateReplayWindow*(windowStart, windowEnd: string) =
+  let startDt = parseReplayUtc(windowStart)
+  let endDt = parseReplayUtc(windowEnd)
+  if endDt <= startDt:
+    raise newException(ValueError, "replay window_end must be after window_start")
+  if (endDt - startDt).inDays > MaxReplayWindowDays:
+    raise newException(ValueError, "replay window exceeds maximum allowed span")
+
+proc csvSafeCell*(value: string): string =
+  var clean = value.replace("\r", " ").replace("\n", " ")
+  if clean.len > 0 and clean[0] in {'=', '+', '-', '@', '\t'}:
+    clean = "'" & clean
+  "\"" & clean.replace("\"", "\"\"") & "\""
+
+proc policiesFromBody*(body: JsonNode): seq[string] =
   if body.hasKey("policies") and body{"policies"}.kind == JArray:
-    for item in body{"policies"}: result.add(replayPolicyToken(item.getStr))
+    if body{"policies"}.len == 0:
+      raise newException(ValueError, "unsupported replay policy")
+    if body{"policies"}.len > replayPolicies.len * 2:
+      raise newException(ValueError, "too many replay policies requested")
+    for item in body{"policies"}:
+      let policy = replayPolicyToken(item.getStr)
+      if policy notin replayPolicies: raise newException(ValueError, "unsupported replay policy")
+      if policy notin result: result.add(policy)
   else:
     for policy in replayPolicies: result.add(policy)
-  for policy in result:
-    if policy notin replayPolicies: raise newException(ValueError, "unsupported replay policy")
 
 proc replayConfidenceBandFromBody(body: JsonNode): string =
   result = replayPolicyToken(body{"confidence_band"}.getStr)
@@ -85,6 +113,7 @@ proc createReplays*(pool: DbPool; cfg: AppConfig; ctx: TenantContext; body: Json
     raise newException(ValueError, "window_start and window_end are required")
   let siteId = body{"site_id"}.getStr; let tariffId = body{"tariff_id"}.getStr
   let windowStart = body{"window_start"}.getStr; let windowEnd = body{"window_end"}.getStr
+  validateReplayWindow(windowStart, windowEnd)
   let confidenceBand = replayConfidenceBandFromBody(body)
   let snapshot = replayInputSnapshot(pool, ctx, siteId, tariffId, windowStart, windowEnd, confidenceBand)
   result = %*{"replays": [], "job_ids": [], "completed_replay_jobs": {}, "same_historical_input_snapshot": true}
@@ -118,6 +147,6 @@ proc exportReplayCsv*(pool: DbPool; ctx: TenantContext; replayId: string): strin
   result = "replay_id,policy,status,total_cost,peak_kw,same_historical_input_snapshot,replay_totals_parity\n"
   if summary.hasKey("selected_policy"):
     let selected = summary{"selected_policy"}
-    result.add(replay.field("id") & "," & replay.field("policy") & "," & replay.field("status") & "," & $selected{"total_cost"}.getFloat & "," & $selected{"peak_kw"}.getFloat & ",true,matched\n")
+    result.add(csvSafeCell(replay.field("id")) & "," & csvSafeCell(replay.field("policy")) & "," & csvSafeCell(replay.field("status")) & "," & $selected{"total_cost"}.getFloat & "," & $selected{"peak_kw"}.getFloat & ",true,matched\n")
   else:
-    result.add(replay.field("id") & "," & replay.field("policy") & "," & replay.field("status") & ",,,true,pending\n")
+    result.add(csvSafeCell(replay.field("id")) & "," & csvSafeCell(replay.field("policy")) & "," & csvSafeCell(replay.field("status")) & ",,,true,pending\n")

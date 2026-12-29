@@ -1,4 +1,4 @@
-import std/[json, options, strutils, times]
+import std/[json, math, options, strutils, times]
 import ../auth/tenant_context
 import ../config
 import ../db/[db_pool, planning_repositories]
@@ -59,22 +59,24 @@ proc ensureForecastMatchesPlanSite*(siteId: string; forecastSnapshot: JsonNode) 
   if forecastSnapshot.hasKey("site_id") and forecastSnapshot{"site_id"}.getStr != siteId:
     raise newException(ValueError, "forecast site_id does not match plan site_id")
 
-proc accumulatePeak(node: JsonNode; peak: var float) =
-  if node.isNil: return
+const MaxAccumulateDepth = 16
+
+proc accumulatePeak(node: JsonNode; peak: var float; depth = 0) =
+  if node.isNil or depth > MaxAccumulateDepth: return
   case node.kind
   of JArray:
-    for child in node: accumulatePeak(child, peak)
+    for child in node: accumulatePeak(child, peak, depth + 1)
   of JObject:
     for key in ["peak_kw", "kw", "forecast_band_kw", "p90_kw", "p50_kw", "p10_kw"]:
-      if node.hasKey(key):
+      if node.hasKey(key) and node{key}.kind in {JFloat, JInt}:
         let kw = node{key}.getFloat
-        if kw > peak: peak = kw
-    if node.hasKey("points"): accumulatePeak(node{"points"}, peak)
-    if node.hasKey("series"): accumulatePeak(node{"series"}, peak)
-    if node.hasKey("values"): accumulatePeak(node{"values"}, peak)
+        if kw.classify notin {fcNaN, fcInf, fcNegInf} and kw > peak: peak = kw
+    if node.hasKey("points"): accumulatePeak(node{"points"}, peak, depth + 1)
+    if node.hasKey("series"): accumulatePeak(node{"series"}, peak, depth + 1)
+    if node.hasKey("values"): accumulatePeak(node{"values"}, peak, depth + 1)
   of JFloat, JInt:
     let kw = node.getFloat
-    if kw > peak: peak = kw
+    if kw.classify notin {fcNaN, fcInf, fcNegInf} and kw > peak: peak = kw
   else:
     discard
 
@@ -101,9 +103,16 @@ proc createForecast*(pool: DbPool; ctx: TenantContext; cfg: AppConfig; body: Jso
   let windowEnd = body{"window_end"}.getStr
   let forecastStart = parseUtc(windowStart)
   let forecastEnd = parseUtc(windowEnd)
-  let historyStart = forecastStart - initDuration(days = cfg.planner.forecastPreferredHistoryDays)
+  if forecastEnd <= forecastStart:
+    raise newException(ValueError, "window_end must be after window_start")
+  let intervalMins = max(1, cfg.planner.intervalMins)
+  let expectedSteps = ((forecastEnd - forecastStart).inMinutes + intervalMins - 1) div intervalMins
+  if expectedSteps > MaxForecastIntervals:
+    raise newException(ValueError, "forecast horizon exceeds maximum allowed intervals")
+  let historyDays = min(max(1, cfg.planner.forecastPreferredHistoryDays), 366)
+  let historyStart = forecastStart - initDuration(days = historyDays)
   let window = loadQualifiedIntervalWindow(pool, ctx, siteId, historyStart, forecastStart)
-  let bands = buildForecast(ctx, window, forecastStart, forecastEnd)
+  let bands = buildForecast(ctx, window, forecastStart, forecastEnd, intervalMins)
   let status = if confidenceBandCorrect(bands): bands.status else: "failed"
   let failureReason = if status == "ready": "" else: bands.failureReason
   let record = persistForecast(pool, ctx, siteId, windowStart, windowEnd,
